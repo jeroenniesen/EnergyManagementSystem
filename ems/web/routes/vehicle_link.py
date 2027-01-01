@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from fastapi import HTTPException, Request, Response
 
 from ems.remote.relay_client import DEFAULT_RELAY, RelayError
+from ems.sources.tibber_inventory import inventory
 from ems.sources.vehicle import read_client
 from ems.sources.vehicle_tibber import (
     SCOPES,
@@ -395,7 +396,7 @@ class Pairing:
             raise HTTPException(409, "no_reading") from None
         require(level.reported_at <= datetime.now(UTC), "no_reading", 409)
         grant["reading"] = [level.pct, level.reported_at.isoformat()]
-        return grant, level
+        return grant, level, inventory(data)
 
 
 def register(app, ctx, legacy, audit):
@@ -453,6 +454,7 @@ def register(app, ctx, legacy, audit):
                 "can_submit_secret": can_submit_secret(request),
                 "allow_http_secret": allow_http_secret(request),
                 **monitor.details(datetime.now(UTC)),
+                "diagnostics": monitor.tibber_diagnostics(datetime.now(UTC)),
                 "name": monitor.name,
                 "relay_callback": RELAY_CALLBACK if enrolled(manager) else None,
             }
@@ -545,7 +547,7 @@ def register(app, ctx, legacy, audit):
                             current(flow.revision)
                             return options
                         require(action == "select")
-                        grant, level = await flow.select(
+                        grant, level, fields = await flow.select(
                             client, body.get("choice"), monitor.model_id
                         )
                 except HTTPException:
@@ -574,6 +576,7 @@ def register(app, ctx, legacy, audit):
                 monitor.reader = None
                 monitor.configure(force=True)
                 if grant:
+                    monitor.inventory = fields
                     monitor.accept(level)
                     monitor.last_check = datetime.now(UTC)
             if audit:

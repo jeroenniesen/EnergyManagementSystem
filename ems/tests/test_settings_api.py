@@ -34,6 +34,31 @@ def test_get_settings_returns_schema_and_defaults(tmp_path):
     assert b["values"]["planner.charge_slots"] == 12
 
 
+def test_limits_distinguish_configured_from_effective(tmp_path):
+    with TestClient(_app(tmp_path)) as c:
+        initial = c.get("/api/settings").json()
+        assert initial["configured_limits"] == []
+        assert initial["installation_admin"] is True
+        assert c.post("/api/settings", json={"ev.circuit_a": 16}).status_code == 200
+        saved = c.get("/api/settings").json()
+        assert saved["configured_limits"] == ["ev.circuit_a"]
+        assert saved["values"]["ev.circuit_a"] == 16
+        assert saved["values"]["ev.charger_kw"] == initial["values"]["ev.charger_kw"]
+
+
+def test_stale_circuit_does_not_replace_another_admin_change(tmp_path):
+    with TestClient(_app(tmp_path)) as c:
+        headers = {"X-EMS-Expected-Limits": '{"ev.circuit_a":null}'}
+        result = c.post("/api/settings", json={"ev.circuit_a": 16}, headers=headers)
+        assert result.status_code == 200
+        other = c.post("/api/settings", json={"ev.circuit_a": 20}, headers=headers)
+        assert other.status_code == 409
+        assert c.get("/api/settings").json()["values"]["ev.circuit_a"] == 16
+        headers = {"X-EMS-Expected-Limits": '{"ev.circuit_a":16,"prices.tibber_token":null}'}
+        result = c.post("/api/settings", json={"ev.circuit_a": 13}, headers=headers)
+        assert result.status_code == 422
+
+
 def test_live_get_settings_disables_mock_forecast_provider(tmp_path):
     with TestClient(_live_app(tmp_path)) as c:
         row = next(

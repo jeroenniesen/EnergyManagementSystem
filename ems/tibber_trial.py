@@ -15,6 +15,7 @@ from ems.charger_monitor import MAX_AGE
 from ems.charging_review import assessment
 from ems.household_review import STEP, floor, stamp, valid
 from ems.rolling_trial import Outcome, revise
+from ems.trial_capture import price_horizon_short
 from ems.trial_evidence import (
     Assumptions,
     Checkpoint,
@@ -621,7 +622,7 @@ class ParallelTrial:
             if not run or not timedelta(0) <= now - run["start"] <= GAP:
                 reason = "provisional" if trial["provisional"] else "plan"
                 if any(q.get("buy") is None for q in inputs["quarters"]):
-                    reason = "prices"
+                    reason = "horizon" if price_horizon_short(inputs["quarters"]) else "prices"
                 elif any(p.get("mode") == "economic" and p.get("status") == "met"
                          for p in trial["plans"]):
                     reason = "met"

@@ -709,3 +709,24 @@ def test_http_secret_cannot_be_enabled_by_forwarded_headers(setup):
             revision=status["revision"],
             confirm_http=True,
         ).json() == {"detail": "secure_connection"}
+
+
+def test_field_report_only_in_admin_response_on_selected_car(setup):
+    c = setup.c
+    result = pair(setup).json()
+    report = result["diagnostics"]
+    assert report["contact"] == "recent"
+    assert report["missing"] == ["attributes"]
+    assert report["resolutions"] is None
+    assert {f["field"] for f in report["fields"]} == {
+        "storage.stateOfCharge", "storage.targetStateOfCharge"
+    }
+    assert "85" not in str(report) and "selected-id" not in str(report)
+    count = len(setup.requests)
+    response = post(c, "status")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["diagnostics"] == report
+    assert len(setup.requests) == count
+    assert "diagnostics" not in c.get("/api/car/plan?review=true").json()["tibber_vehicle"]
+    assert post(c, "disconnect", revision=result["revision"]).json()["diagnostics"] is None
+    assert post(c, "status").json()["diagnostics"] is None

@@ -3,6 +3,36 @@ import XCTest
 @testable import EMSControlCore
 
 final class APIClientTests: XCTestCase {
+    func testPlugReportHonoursDateAndOfflineReadings() async throws {
+        let data = Data("""
+        {"devices":[{"id":"d","name":"Oven","room":"","kind":"other","platform":"ha","parent":"",
+        "watts":null,"value":0,"cost":null,"partial":true,"estimated":false,"offline":true,"series":[]}],
+        "editable":false,"conflict":false,"kinds":[],"parents":[]}
+        """.utf8)
+        let transport = RecordingTransport(data: data)
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+        let report = try await client.plugReport(.week, anchor: "2026-12-29")
+        XCTAssertEqual(transport.lastRequest?.url?.query, "period=week&date=2026-12-29")
+        XCTAssertEqual(report.devices.first?.value, 0)
+        XCTAssertNil(report.devices.first?.watts)
+        XCTAssertFalse(report.editable)
+    }
+
+    func testPlugPairingCarriesOpaqueSelectionOnly() async throws {
+        let transport = RecordingTransport(data: Data(#"{"confirm":true}"#.utf8))
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+        var draft = PlugDraft()
+        draft.id = "temporary-choice"
+        draft.action = "check"
+        let reply = try await client.updatePlug(draft)
+        XCTAssertEqual(reply.confirm, true)
+        XCTAssertEqual(transport.lastRequest?.url?.path, "/api/settings/plugs")
+        let bytes = try XCTUnwrap(transport.lastRequest?.httpBody)
+        let fields = try JSONDecoder().decode([String:String].self, from: bytes)
+        XCTAssertEqual(fields["id"], "temporary-choice")
+        XCTAssertNil(fields["token"])
+    }
+
     func testTrialZIPUsesAuthenticatedLocalReadAndRejectsFallbackHTML() async throws {
         let zip = Data([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])
         let transport = RecordingTransport(data: zip)
@@ -106,6 +136,13 @@ final class APIClientTests: XCTestCase {
         let rejected = try step(#"{"failed_flow":"attempt","resume_error":"client_auth"}"#)
         XCTAssertEqual(rejected.resumeError, "client_auth")
         XCTAssertNil(rejected.resumeFlow)
+        XCTAssertNil(rejected.diagnostics)
+        let report = try step(#"{"diagnostics":{"fields":[{"field":"connector.status","shape":"null","group":"attributes"}],"other":0,"other_dates":0,"contact":"older","missing":[],"retention_days":30,"resolutions":["day"]}}"#)
+        let malformed = try step(#"{"status":"current","pct":0,"diagnostics":{"fields":false}}"#)
+        XCTAssertNil(malformed.diagnostics)
+        XCTAssertEqual(malformed.pct, 0)
+        XCTAssertEqual(report.diagnostics?.retentionDays, 30)
+        XCTAssertEqual(report.diagnostics?.fields.first?.shape, "null")
         XCTAssertNil(try step(#"{"status":"unlinked"}"#).relayCallback)
     }
 

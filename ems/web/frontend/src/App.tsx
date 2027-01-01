@@ -1,3 +1,4 @@
+import { SmartPlugs } from "./SmartPlugs";
 import {receiveArt,type Appearance} from "./PersonalArt";
 import "./screenStyles";
 import { batteryPercent } from "./format";
@@ -704,6 +705,7 @@ export function App() {
   // a reload or a copied link opens that section. Reset whenever navigate() is called without one,
   // so a plain nav click never leaves a stale section behind. The hashchange listener keeps this
   // in step with back/forward.
+  const settingsGuard = useRef<null | ((hash: string) => boolean)>(null);
   const [settingsSection, setSettingsSection] = useState<string | undefined>(() =>
     settingsSectionFromHash(window.location.hash),
   );
@@ -748,6 +750,7 @@ export function App() {
   }, []);
   useEffect(() => {
     const onHash = () => {
+      if (settingsGuard.current && !settingsGuard.current(window.location.hash)) return;
       const next = routeFromHash(window.location.hash);
       if (!mayLeaveCar(next.view)) {
         window.history.replaceState(null,"","#car");
@@ -817,6 +820,7 @@ export function App() {
 
   function navigate(next: ViewName, tab: ManageTab = "settings", section?: string) {
     if (!mayLeaveCar(next)) return;
+    if (settingsGuard.current && !settingsGuard.current("#" + serialiseAppHash(next, tab, section))) return;
     // A link from a low dashboard card must not land halfway down the destination.
     if (next !== view || next === "day") window.scrollTo(0, 0);
     if (next === "day" && view === "day") setDayVisit(v => v + 1);
@@ -1466,6 +1470,7 @@ export function App() {
               )}
               <PriceNow prices={prices} />
               <UsageToday distribution={usageToday} />
+              <SmartPlugs mode="today" />
             </div>
           }
           house={home ? (preview, chartHere) => (
@@ -1632,6 +1637,7 @@ export function App() {
             setTheme((v["ui.theme"] as Theme) ?? "auto");
             setExportModelBanner(exportModelFromSettingsValues(v));
           }}
+          guard={settingsGuard}
           settingsSection={settingsSection}
           settingsRevision={settingsRevision}
           canOperate={canOperate}

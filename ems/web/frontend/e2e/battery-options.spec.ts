@@ -25,7 +25,7 @@ test("night plan saves only after confirmation and reconciles stale settings", a
     return route.fulfill({json:{saved,active:saved,revision,editable:true,trial:mode==="trip",
       current,preview,watch:true,history:posts>1?[{...old,at:"2026-12-19T23:15:00Z"}]:[]}});
   });
-  await page.goto("/#manage/settings/battery");
+  await page.goto("/#manage/settings/strategy");
   await page.getByRole("button",{name:"Batterijmodi vergelijken"}).click();
   const dialog = page.getByRole("dialog",{name:"Batterijmodus"});
   const button = (name:string)=>dialog.getByRole("button",{name,exact:true});

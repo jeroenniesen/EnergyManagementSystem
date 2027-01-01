@@ -5,6 +5,21 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.48.0] - 2027-01-01
+
+- In Settings → My home → Add meter or device, connect a smart plug and
+  choose the appliance it measures. Use a HomeWizard Energy Socket with
+  local API v2, an existing local Matter Server or Home Assistant. Matter
+  plugs such as Aqara need to expose power or energy through the controller.
+  EMS reads the measurements and leaves switching to you.
+- Today and Insights show how much each appliance uses. Select a period to
+  see consumption and its value at import prices. Estimates and incomplete
+  readings are marked. Plug readings are already part of your home total.
+- Settings on the web and iPhone now group related tasks together. Review
+  your grid connection and charger circuit in My home before saving.
+- The car charging trial explains when prices are missing up to departure.
+  EMS can retry before charging starts. Tibber Smart Charging stays in
+  control and your Every night full setting is preserved.
 - If your supplier refunds the energy tax on grid power your battery feeds back
   (Settings → `prices.battery_tax_refund`, off by default), the money overviews
   now count that refund too. Before, only trading did. It counts from the day

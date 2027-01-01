@@ -74,14 +74,15 @@ public enum InstallationChoice: String, CaseIterable, Sendable {
 }
 
 public enum InstallationPage: String, CaseIterable, Sendable {
-    case overview, battery, meters, solar, contract, car, notifications, diagnostics
+    case overview, battery, meters, solar, contract, car, notifications, diagnostics, charger
 
     public var choices: [InstallationChoice] {
         switch self {
         case .battery: [.watch, .operate, .nightlyFull]
         case .contract: [.export]
         case .car: [.advice, .carSource, .tibberSmart, .carModel]
-        case .meters: [.loadBalancing, .gridFuse]
+        case .meters: [.gridFuse]
+        case .charger: [.loadBalancing]
         default: []
         }
     }
@@ -91,7 +92,8 @@ public enum InstallationPage: String, CaseIterable, Sendable {
         case .battery: [.capacity, .minimum, .gridCap]
         case .contract: [.markup, .importFee, .exportFee, .feedIn]
         case .solar: [.peak]
-        case .car: [.carBattery, .chargerPower]
+        case .car: [.carBattery]
+        case .charger: [.chargerPower]
         case .meters: [.gridLimit, .circuit]
         default: []
         }
@@ -109,6 +111,7 @@ public enum InstallationPage: String, CaseIterable, Sendable {
 public struct InstallationSettings: Sendable {
     public enum Access: Sendable { case readOnly, operate, admin }
     public let access: Access
+    public private(set) var configuredLimits: Set<String>?
     // A device grant never promotes a paired phone to an admin session.
     static let planKeys: Set<String> = [InstallationChoice.nightlyFull.rawValue,
                                         InstallationChoice.advice.rawValue, InstallationField.night.rawValue]
@@ -133,7 +136,8 @@ public struct InstallationSettings: Sendable {
     private var selections: [InstallationChoice: JSONValue] = [:]
 
     init(values: [String: JSONValue], defaults: [String: JSONValue], access: Access,
-         disabledExports: [String] = [], editablePlanKeys: [String] = []) {
+         disabledExports: [String] = [], editablePlanKeys: [String] = [], configuredLimits: [String]? = nil) {
+        self.configuredLimits = configuredLimits.map(Set.init)
         self.editablePlanKeys = Self.planKeys.intersection(editablePlanKeys)
         supplier = values["prices.supplier"]?.string ?? ""
         includesImportFee = values["grid_fees.price_includes_all_fees"]?.bool == true
@@ -293,12 +297,28 @@ public struct InstallationSettings: Sendable {
         return result
     }
 
+    // Compare the original stored limits, never the draft or an inferred fuse.
+    func limitBaseline(for page: InstallationPage) -> [String: JSONValue]? {
+        guard let configuredLimits, page == .meters || page == .charger else { return nil }
+        var original: [String: JSONValue] = [:]
+        for field in page.primary + page.advanced {
+            original[field.rawValue] = configuredLimits.contains(field.rawValue)
+                ? numbers[field].map(JSONValue.number) : .null
+        }
+        for choice in page.choices {
+            original[choice.rawValue] = configuredLimits.contains(choice.rawValue)
+                ? choices[choice] : .null
+        }
+        return original
+    }
+
     public mutating func discard(_ page: InstallationPage) {
         for key in page.choices { selections[key] = nil }
         for field in page.primary + page.advanced { edits[field] = nil }
     }
 
     public mutating func accept(_ saved: [String: JSONValue], for page: InstallationPage) {
+        if page == .meters || page == .charger { configuredLimits?.formUnion(saved.keys) }
         for field in page.primary + page.advanced {
             if let value = saved[field.rawValue]?.number { numbers[field] = value }
         }

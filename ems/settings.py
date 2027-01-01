@@ -979,7 +979,8 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
     ),
     SettingsField(
         "ev.circuit_a", "Charger circuit per phase", "int", 0, "ev",
-        help="Rating of the dedicated charger circuit per phase. Leave at 0 if unknown. "
+        help="Use the dedicated circuit breaker rating per phase. The charger limit may differ. "
+        "Leave at 0 if unknown. "
         "Only limits charging advice. The charger keeps its local load balancing.",
         min=0, max=80, step=1, unit="A",
     ),

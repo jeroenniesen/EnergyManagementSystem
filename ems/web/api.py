@@ -244,6 +244,7 @@ from ems.web import battery_options as options
 from ems.web import goal_progress as progress
 from ems.web.authz import (
     OPERATE_PATHS,
+    USER_SETTINGS_KEYS,
     Tier,
     effective_rank,
     is_exempt,
@@ -280,7 +281,7 @@ from ems.web.routes.backups import build_router as build_backups_router
 from ems.web.routes.battery_plan import BatteryPlanDeps, battery_plan
 from ems.web.routes.battery_plan import build_router as build_battery_plan_router
 from ems.web.routes.car import build_router as build_car_router
-from ems.web.routes.car import gather_car_plan
+from ems.web.routes.car import gather_car_plan, request_trial_capture
 from ems.web.routes.consumers import build_router as build_consumers_router
 from ems.web.routes.consumers import gather_appliance_tip_inputs
 from ems.web.routes.cycles import build_router as build_cycles_router
@@ -2303,11 +2304,16 @@ def create_app(
                 await app.state.remote_manager.start()
             except Exception:
                 _log.exception("remote access did not start (local control is unaffected)")
+        plug_task = await plugs.start()
         shadow_task = asyncio.create_task(_household_loop(stop)) if store is not None else None
         try:
             yield
         finally:
             stop.set()
+            if plug_task is not None:
+                plug_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await plug_task
             await stop_charger()
             if shadow_task is not None:
                 shadow_task.cancel()
@@ -7156,12 +7162,22 @@ def create_app(
         return await _commit_settings_update(clean, request, preferences_only=True)
 
     @app.get("/api/settings")
-    def get_settings(request: Request) -> dict:
+    async def get_settings(request: Request) -> dict:
         # The UI renders a form from `schema` and fills it from `values` (effective config).
         # Secrets are masked (a parallel "<key>.__set" flag tells the UI whether one is stored).
         schema = saldering.net_metering_disabled(
             schema_json(dev_mode), _now_utc().astimezone(site_tz).date())
         response = {"schema": schema, "values": public_values(settings_cache)}
+        # Match the write gate, including legacy single-owner installations.
+        principal = request.scope.get("auth_principal")
+        rank = int(Tier.ADMIN) if principal is None else effective_rank(
+            principal.role, principal.kind, principal.token_tier,
+        )
+        response["installation_admin"] = rank >= int(Tier.ADMIN)
+        response["installation_operate"] = rank >= int(Tier.OPERATE)
+        response["user_settings"] = sorted(USER_SETTINGS_KEYS) if rank >= int(Tier.OPERATE) else []
+        if settings_store is not None:
+            response["configured_limits"] = await settings_store.configured_limits()
         if preferences := _phone_preferences(request):
             response["editable"] = preferences["editable"]
         return response
@@ -7301,6 +7317,22 @@ def create_app(
                 )
             except SettingsConflict:
                 return JSONResponse({"detail": "plan changed"}, status_code=409)
+        elif request.headers.get("X-EMS-Expected-Limits") and not preferences_only:
+            # Optional for older clients. Compare only physical limits, never arbitrary keys.
+            allowed = {"control.grid_fuse", "control.grid_limit_w", "ev.circuit_a",
+                       "ev.charger_kw", "house.charger_load_balancing"}
+            try:
+                baseline = json.loads(request.headers["X-EMS-Expected-Limits"])
+                if (not isinstance(baseline, dict) or not clean.keys() <= baseline.keys() <= allowed
+                        or not all(v is None or isinstance(v, (str, int, float))
+                                   for v in baseline.values())):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                return JSONResponse({"detail": "invalid limit baseline"}, status_code=422)
+            try:
+                await settings_store.set_many(clean, expected=baseline)
+            except SettingsConflict:
+                return JSONResponse({"detail": "limits_changed"}, status_code=409)
         else:
             await settings_store.set_many(clean)
         if go_live_lift and override_store is not None:
@@ -7349,6 +7381,14 @@ def create_app(
                         go_live.WATCH_ONLY_KEY, go_live.OPERATIONAL_KEY)),
                      "actor": getattr(principal, "username", None), "event": "go_live"},
                 )
+        # A resident can complete the installation or set a departure after plugging in.
+        # Only wake the existing shadow worker. It rechecks all pre-charge conditions.
+        if clean.keys() & {
+            "ev.car_id", "ev.soc_source", "ev.schedule", "ev.circuit_a", "ev.charger_kw",
+            "ev.advice_enabled",
+            "ev.tibber_smart_charging", "control.grid_fuse", "control.grid_limit_w",
+        }:
+            request_trial_capture(request, settings_cache)
         # Tell the caller if any saved key needs a restart to take effect (connection / operational
         # mode are read at startup) — so the UI never implies operational control is live when it
         # isn't. Mask secrets in the response exactly like GET — never echo a stored token back.
@@ -7991,8 +8031,11 @@ def create_app(
         }
 
     from ems.web.routes.house import build_router as build_house_router
+    from ems.web.routes.plugs import Plugs
     from ems.web.routes.vehicle_link import register as register_vehicle_link
-
+    plugs = Plugs(ctx, lambda req: auth_store is None
+                  and _effective_web_token() is not None and _authorized(req))
+    app.include_router(plugs.router())
     register_vehicle_link(app, ctx, lambda req: auth_store is None
                           and _effective_web_token() is not None and _authorized(req), audit_store)
     app.include_router(build_house_router(

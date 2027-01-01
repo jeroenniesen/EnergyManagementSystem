@@ -1,13 +1,22 @@
 import SwiftUI
 import EMSControlCore
 
+// Keep the selection with the presenter. On rotation iOS can reconstruct the cover.
+private struct WeekSelection {
+    var day: String?
+    var departure: String?
+    var interval: Int?
+}
+
 struct WeekReviewButton: View {
     @Environment(DashboardStore.self) private var store
     var departure: String? = nil
     @State private var showing = false
+    @State private var selection = WeekSelection()
 
     var body: some View {
         Button {
+            selection = WeekSelection(departure: departure)
             showing = true
         } label: {
             Label(departure == nil ? goalText("Laatste 7 dagen", "Last 7 days") :
@@ -16,7 +25,10 @@ struct WeekReviewButton: View {
         }
         .accessibilityIdentifier("week.review")
         .fullScreenCover(isPresented: $showing) {
-            WeekReview(departure: departure).id(store.connectionRevision)
+            WeekReview(departure: departure, selection: $selection).id(store.connectionRevision)
+        }
+        .onChange(of: store.connectionRevision) { _, _ in
+            selection = WeekSelection(departure: departure)
         }
     }
 }
@@ -25,6 +37,7 @@ private struct WeekReview: View {
     @Environment(DashboardStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let departure: String?
+    @Binding var selection: WeekSelection
     @State private var days: [FinanceDay]?
     @State private var check: WeekCheck?
     @State private var car: CarPlanSnapshot?
@@ -41,7 +54,7 @@ private struct WeekReview: View {
                         Text(goalText("Nog geen weekgegevens.", "No weekly data yet."))
                     } else {
                         ReviewPages(days: days, car: car, check: check, now: store.demoSessionActive ?
-                                    store.snapshot?.generatedAt ?? Date() : Date(), departure: departure)
+                                    store.snapshot?.generatedAt ?? Date() : Date(), selection: $selection)
                     }
                 } else {
                     Button(goalText("Week niet beschikbaar. Opnieuw proberen", "Week unavailable. Retry")) { attempt += 1 }
@@ -108,15 +121,19 @@ private struct ReviewPages: View {
     let car: CarPlanSnapshot?
     let now: Date
     let trips: [HomeWeek.Departure]
-    @State private var day: String?
-    @State private var chosen: String?
-    @State private var interval: Int
+    @Binding var selection: WeekSelection
+    private var day: String? { selection.day }
+    private var chosen: String? { selection.departure }
+    private var interval: Binding<Int> {
+        Binding(get: { selection.interval ?? Self.firstInterval(trip?.session) },
+                set: { selection.interval = $0 })
+    }
 
     private static func firstInterval(_ row: CarComparison.Session?) -> Int {
         row?.quarters?.firstIndex { $0.measuredKwh > 0 || $0.plannedKwh > 0 } ?? 0
     }
 
-    init(days: [FinanceDay], car: CarPlanSnapshot?, check: WeekCheck?, now: Date, departure: String?) {
+    init(days: [FinanceDay], car: CarPlanSnapshot?, check: WeekCheck?, now: Date, selection: Binding<WeekSelection>) {
         self.check = check
         self.days = days
         self.car = car
@@ -124,9 +141,7 @@ private struct ReviewPages: View {
         let week = HomeWeek(days)
         self.week = week
         trips = car.flatMap { $0.enabled ? HomeWeek.departures($0, dates: week.dates, now: now) : nil } ?? []
-        _chosen = State(initialValue: departure)
-        let initial = trips.first { $0.session.departure == departure }
-        _interval = State(initialValue: Self.firstInterval(initial?.session))
+        _selection = selection
     }
 
     private var calendar: Calendar { car.map(HomeWeek.calendar) ?? .current }
@@ -179,8 +194,8 @@ private struct ReviewPages: View {
                 }
             }
             Text(goalText("Voordeel per dag in euro", "Daily benefit in euros")).font(.subheadline.bold())
-            DayBars(days: days, selected: selected) { key in day = key; chosen = nil }
-            Button(goalText("Weekberekening", "Week calculation")) { chosen = nil; day = nil }
+            DayBars(days: days, selected: selected) { key in selection = WeekSelection(day: key) }
+            Button(goalText("Weekberekening", "Week calculation")) { selection = WeekSelection() }
                 .buttonStyle(.bordered).frame(minHeight: 44)
             if !trips.isEmpty {
                 Text(goalText("Tibber regelt het laden", "Tibber controls charging")).font(.headline)
@@ -200,8 +215,8 @@ private struct ReviewPages: View {
     private var detail: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let trip, let selected {
-                Button("‹ " + dayLabel(selected)) { day = selected; chosen = nil }.frame(minHeight: 44)
-                ReviewTrip(trip: trip, time: time, interval: $interval)
+                Button("‹ " + dayLabel(selected)) { selection = WeekSelection(day: selected) }.frame(minHeight: 44)
+                ReviewTrip(trip: trip, time: time, interval: interval)
             } else {
                 if chosen != nil, car != nil { Text(goalText("Dit vertrek is niet meer beschikbaar.", "Departure no longer available.")) }
                 Text(day.map(dayLabel) ?? [days.first, days.last].compactMap { $0.map { dayLabel($0.day) } }.joined(separator: " – "))
@@ -210,8 +225,7 @@ private struct ReviewPages: View {
                 ForEach(trips, id: \.session.departure) { item in
                     if day == nil || day == HomeWeek.dateKey(item.time, calendar: calendar) {
                         Button {
-                            interval = Self.firstInterval(item.session)
-                            chosen = item.session.departure
+                            selection = WeekSelection(departure: item.session.departure)
                         } label: {
                             Text(goalText("Laadsessie", "Charging session") + " · " + time(item.session.departure) + " ›")
                                 .frame(minHeight: 44)

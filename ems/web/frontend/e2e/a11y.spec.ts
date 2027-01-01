@@ -44,6 +44,7 @@ async function switchTheme(page: Page, theme: "light" | "dark") {
   });
   await page.goto("/");
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("topic-personal").click();
   await page.getByTestId("group-ui").click();
   await page.locator("#set-ui\\.theme").selectOption(theme);
   await page.getByTestId("settings-save").click();
@@ -110,6 +111,7 @@ test.describe("WCAG 2.1 AA accessibility gate", () => {
     // Account logout, API tokens, and the admin users+invites panel — the scan covers all of them.
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-access").click();
     await page.waitForSelector("[data-testid='settings-access']");
     await page.waitForSelector("[data-testid='account-tokens']");
@@ -121,6 +123,7 @@ test.describe("WCAG 2.1 AA accessibility gate", () => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
     // Switch to System sub-tab.
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await page.waitForSelector("[data-testid='system']");
     await checkA11y(page);

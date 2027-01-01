@@ -1224,3 +1224,7 @@ Each milestone is independently useful and testable.
 - **Iteration 13 — Only-charge car mode.** Added a fourth `control.car_charging_battery_mode` value `only_charge`: while the car charges, same command path as `hold` above the reserve floor (IDLE for non-buy intents; planned `GRID_CHARGE_TO_TARGET` / catch-up passes through); operator-facing label/reason names the planned-buy exception. No new fuse/car-priority logic. Car-tab radio + settings enum + SPEC §4.5 / config-reference.
 
 *End of specification.*
+
+### Appliance metering (phases 72 and 73)
+
+[Smart plugs](docs/smart-plugs.md) provide an optional read-only breakdown of recorded non-EV home load. HomeWizard v2, local Matter Server and Home Assistant share a measurement model. The collector runs independently of the control cycle. Plug readings never increase household demand, modify planner inputs or actuate a device. Previous periods follow the Insights calendar on web and iOS. Missing data, estimates and conflicting totals are distinguished from measured zero.

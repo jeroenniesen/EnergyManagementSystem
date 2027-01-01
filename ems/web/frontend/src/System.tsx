@@ -192,7 +192,7 @@ type HealthActionCopy = {
 const HEALTH_ACTION: Record<keyof Omit<ModelHealth, "notes">, HealthActionCopy> = {
   solar: {
     before: "Check the solar forecast advisor in ",
-    link: "Manage → Settings → Planner",
+    link: "Settings → Home battery → Planner",
     after: " — it suggests a calibrated setting.",
     target: "settings",
     section: "planner",
@@ -319,7 +319,7 @@ const RECOVERY: Record<string, string> = {
   "sensor.ev": "Non-critical — the car guard is paused until the meter returns.",
   "sensor.battery": "The battery power reading is delayed; SoC-based decisions may lag.",
   grid_fuse:
-    "Open Settings → Control & safety and choose your main fuse (1×25 / 1×35 / 3×25 / 3×35, or " +
+    "Open Settings → My home → Grid connection and charger circuit to choose your main fuse (1×25 / 1×35 / 3×25 / 3×35, or " +
     "custom watts). Until then EMS keeps the conservative 1×25 A (5750 W) ceiling.",
 };
 
@@ -335,7 +335,7 @@ export function batteryRecovery(detail: string): string {
   if (d.includes("no battery driver")) {
     return (
       "No write-capable battery driver is wired — enable Use live devices, set the Indevolt IP " +
-      "under Settings → Battery, then Apply & restart. Sensing can still show SoC without this."
+      "under Settings → Home battery → Capacity and reserves, then Apply & restart. Sensing can still show SoC without this."
     );
   }
   return RECOVERY.battery;

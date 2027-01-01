@@ -66,6 +66,7 @@ function mockControlSettings(
 async function openControl(page: import("@playwright/test").Page) {
   await page.goto("/");
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("topic-admin").click();
   await page.getByTestId("group-control").click();
 }
 

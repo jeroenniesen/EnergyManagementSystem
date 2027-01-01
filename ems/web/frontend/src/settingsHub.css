@@ -1,0 +1,25 @@
+.settings-topic-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;margin-bottom:16px;border-radius:var(--radius);background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 12%,var(--panel)),var(--panel-2))}
+.settings-topic-heading img,.settings-topic-heading svg {width:38%;max-width:190px;height:auto}
+.settings-topic-heading h2{margin:0 0 4px;line-height:1.2;font-size:1.45rem;letter-spacing:-.03em}
+.settings-topic-heading small,.settings-task small {display:block;color:var(--muted);font-size:.84rem;margin-top:3px;line-height:1.4}
+.settings-task-list {border-radius:var(--radius);background:var(--panel-2);margin:12px 0}
+.settings-task {border:0;background:transparent;display:flex;align-items:center;gap:14px;min-height:54px;width:100%;text-align:left;color:var(--text);font:inherit;font-size:.95rem;cursor:pointer;padding:15px 16px;overflow-wrap:anywhere}
+.settings-task svg {color:var(--accent-text);flex-shrink:0;width:20px;height:20px}
+.settings-task span {flex:1}
+.settings-task::after{content:"›";font-size:1.25rem;color:var(--muted)}
+.settings-task:hover,.settings-task:focus-visible {background:color-mix(in srgb,var(--accent) 9%,transparent);border-radius:14px}
+.settings-task+.settings-task{border-top:1px solid var(--line)}
+.settings-back.task-parent{display:inline-flex;margin-bottom:14px}
+.settings-shell .settings-nav-item,.settings-shell .settings-search{min-height:44px}
+.settings-topic-notice{margin:12px 0;line-height:1.5;color:var(--muted)}
+.settings-shell .settings-nav-item.active{font-weight:650}
+.settings-shell .settings-task-list:empty{display:none}
+.settings-sidebar:has(.settings-nav-count){position:static}
+.settings-review{display:grid;gap:6px;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:500px){.settings-topic-heading{padding:14px}.settings-task{padding:13px 10px;gap:10px}.settings-topic-heading h2{font-size:1.25rem}}
+
+
+.settings-shell .settings-back[hidden]{display:none}
+.settings-shell .settings-hub{max-width:none}
+.settings-hub .settings-task small{line-height:1.55}
+.settings-shell .settings-review{font-size:.9rem}

@@ -428,3 +428,41 @@ def test_background_replay_receives_night_view(tmp_path, monkeypatch):
         assert reports[0]["night"] in ("limited", "unavailable", "pending", "planned")
         day = client.get("/api/battery-day?language=nl").json()
         assert "nacht" in str(day["household"]["replay"]).lower()
+
+
+def test_audit_distinguishes_derived_fuse_from_explicit_unknown(tmp_path):
+    from ems.house_layout import KEY
+
+    layout = house()
+    layout.nodes[2].phase = "L123"
+    with TestClient(_app(tmp_path)):
+        pass
+    db = tmp_path / "ems.sqlite"
+    with sqlite3.connect(db) as con:
+        con.executemany(
+            "INSERT OR REPLACE INTO settings VALUES (?,?)",
+            [
+                (key, json.dumps(value))
+                for key, value in (MINI | {KEY: {"active": layout.model_dump(mode="json")}}).items()
+            ],
+        )
+    report = audit(db, T)
+    assert report["wiring_issue"] == "circuit"
+    cfg = report["configuration"]
+    assert not cfg["circuit_key_present"]
+    assert not cfg["fuse_key_present"] and cfg["effective_fuse"] == "3x25"
+    assert cfg["active_charger_count"] == 1 and cfg["advice_phases"] == 3
+    with TestClient(_app(tmp_path)) as client:
+        saved = client.post("/api/settings", json={"ev.circuit_a": 16})
+        assert saved.is_success and saved.json()["values"]["ev.circuit_a"] == 16
+        assert client.get("/api/settings").json()["values"]["ev.circuit_a"] == 16
+    report = audit(db, T)
+    assert report["wiring_issue"] is None and report["configuration"]["ac_limit_kw"] == 11
+    assert report["configuration"]["circuit_key_present"]
+    assert report["nightly"] and report["tibber_declared"]
+    with sqlite3.connect(db) as con:
+        con.execute(
+            "INSERT OR REPLACE INTO settings VALUES (?,?)", ("control.grid_fuse", '"unset"')
+        )
+    cfg = audit(db, T)["configuration"]
+    assert cfg["fuse_key_present"] and cfg["effective_fuse"] == "unset"

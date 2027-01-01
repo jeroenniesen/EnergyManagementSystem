@@ -171,7 +171,7 @@ def evaluate(parallel):
 # including translated messages, identifiers or private installation details.
 _CAPTURE = frozenset(
     "saved restoring disabled paused access reader charger unseen ended started meter fuse "
-    "source link soc departure met plug counter override error known prices battery "
+    "source link soc departure met plug counter override error known prices battery horizon "
     "provisional quality changed forecast plan waiting both single phases circuit limit".split()
 )
 _CHECKS = ("charger", "battery", "meter", "balance", "joulo", "trial")

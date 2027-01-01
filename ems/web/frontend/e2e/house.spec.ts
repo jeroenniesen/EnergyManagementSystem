@@ -1,5 +1,16 @@
 import { expect, test } from "./test";
 
+// The shared test token is operate-only. Installation changes require a local admin.
+test.beforeEach(async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", {
+    data: { username: "e2e-admin", password: "e2e-password-1234" },
+  });
+  expect(login.ok()).toBeTruthy();
+  const { token } = await login.json();
+  await page.context().setExtraHTTPHeaders({});
+  await page.addInitScript((t) => localStorage.setItem("ems.token", t), token);
+});
+
 for (const width of [390, 1440]) {
   test(
     "House settings keep edits and isolate incomplete drafts at " + width,
@@ -85,31 +96,24 @@ for (const width of [390, 1440]) {
   );
 }
 
-test("House preview checks a real local admin session without saving", async ({
-  page,
-  request,
-}) => {
-  const login = await request.post("/api/auth/login", {
-    data: { username: "e2e-admin", password: "e2e-password-1234" },
-  });
-  expect(login.ok()).toBeTruthy();
-  const { token } = await login.json();
-  await page.context().setExtraHTTPHeaders({});
-  await page.addInitScript((t) => localStorage.setItem("ems.token", t), token);
+test("House preview checks a real local admin session without saving", async ({ page }) => {
   await page.goto("/#manage/settings/house");
   const editor = page.getByTestId("house-editor");
   await expect(
     editor.getByRole("button", { name: /Add meter|Meter of apparaat/i }),
   ).toBeVisible();
-  const grid = page.getByTestId("house-connection");
-  await grid.locator("summary").click();
+  await expect(page.getByTestId("field-control.grid_fuse")).toHaveCount(0);
+  await page.getByTestId("group-grid").click();
+  const grid = page.getByTestId("settings");
+  await expect(page.getByTestId("house-connection")).toBeVisible();
   const fuse = grid.getByTestId("field-control.grid_fuse").locator("select");
   const original = await fuse.inputValue();
   await fuse.selectOption("custom");
   await expect(grid.getByTestId("field-control.grid_limit_w")).toBeVisible();
   await expect(grid.getByTestId("field-ev.circuit_a")).toBeVisible();
   await fuse.selectOption(original);
-  await grid.locator("summary").click();
+  await page.goBack();
+  await expect(editor).toBeVisible();
   const result = page.waitForResponse(
     (r) =>
       r.url().endsWith("/api/settings/house") &&

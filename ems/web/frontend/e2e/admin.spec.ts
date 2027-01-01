@@ -24,6 +24,7 @@ test.describe("admin users & invites", () => {
     await page.getByTestId("nav-manage").click();
     // The admin panel is folded into the "Access & security" nav section's content pane (not a
     // sibling of Account any more) — open that section first.
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-access").click();
     const users = page.getByTestId("admin-users");
     await expect(users).toBeVisible();
@@ -36,6 +37,7 @@ test.describe("admin users & invites", () => {
   }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-access").click();
 
     await page.locator("#admin-invite-role").selectOption("user");
@@ -79,6 +81,7 @@ test.describe("admin users & invites", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-access").click();
 
     const users = page.getByTestId("admin-users-list");
@@ -95,6 +98,7 @@ test.describe("admin users & invites", () => {
     // Reload and re-navigate to confirm the change actually persisted server-side.
     await page.reload();
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-access").click();
     const rowAfterReload = page
       .getByTestId("admin-users-list")

@@ -91,8 +91,8 @@ private final class HouseEditor {
         let current = store.connectionRevision
         if let action {
             guard !busy, current == revision, snapshot != nil else { return }
-            if action == .activate && session.data?.dirty(.meters) == true {
-                message = goalText("Bewaar eerst de wijzigingen bij Energiemeters.", "Save Energy meters changes first.")
+            if action == .activate && (session.data?.dirty(.meters) == true || session.data?.dirty(.charger) == true) {
+                message = goalText("Bewaar eerst de wijzigingen aan de netaansluiting of laadpaal.", "Save changes to the grid connection or charger first.")
                 return
             }
         } else if current != revision {
@@ -149,7 +149,7 @@ private final class HouseEditor {
             if action == .activate {
                 let cars = layout.nodes.filter { $0.kind == "charger" }
                 if cars.count == 1, let car = cars.first {
-                    session.data?.accept(["house.charger_load_balancing":.bool(car.balancing && car.scope == "grid")], for: .meters)
+                    session.data?.accept(["house.charger_load_balancing":.bool(car.balancing && car.scope == "grid")], for: .charger)
                 }
                 message = goalText("Indeling bevestigd", "Layout confirmed")
             } else if action == .draft {
@@ -331,6 +331,7 @@ struct HouseView: View {
                             .frame(minHeight:44)
                     }.accessibilityIdentifier("house.add")
                 }
+                PlugSection(compact: true)
                 if compact { actions(data, inTree:true) }
             }
             .padding(12)
@@ -394,6 +395,16 @@ struct HouseView: View {
                         Label(node.title,systemImage:node.icon).font(.headline)
                     }
                     if node.kind == "charger" {
+                        if let amps = session.data?.numbers[.circuit] {
+                            NavigationLink {
+                                InstallationView(page: .meters, session: session, split: false, navigate: { _ in })
+                                    .navigationTitle(goalText("Netaansluiting", "Grid connection"))
+                            } label: {
+                                LabeledContent(goalText("Opgeslagen laadgroep", "Saved charger circuit"),
+                                    value: amps > 0 ? amps.formatted() + goalText(" A per fase", " A per phase") : goalText("Onbekend", "Unknown"))
+                            }
+                            .accessibilityIdentifier("house.chargerCircuit")
+                        }
                         Picker("",selection: Binding(get:{model.balance},set:{model.balance=$0})) {
                             Text(goalText("Aansluiting","Connection")).tag(false)
                             Text("Load balancing").tag(true)
@@ -789,6 +800,7 @@ private struct AddOptions: View {
                     }
                 }
             }
+            PlugSection(compact: true, adding: true).disabled(model.dirty)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
                 ForEach(kinds, id: \.self) { k in
                     category(k)

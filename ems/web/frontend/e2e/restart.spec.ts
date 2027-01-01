@@ -84,6 +84,7 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-home").click();
     await page.getByTestId("group-consumers").click();
 
     // Not pending yet (first /api/auth/me answer) — no button.
@@ -119,6 +120,7 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-home").click();
     await page.getByTestId("group-consumers").click();
 
     const hint = page.getByTestId("restart-manual-hint");
@@ -147,6 +149,7 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-home").click();
     await page.getByTestId("group-consumers").click();
 
     const applyBtn = page.getByTestId("restart-apply-button");
@@ -202,6 +205,7 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-home").click();
     await page.getByTestId("group-consumers").click();
 
     const applyBtn = page.getByTestId("restart-apply-button");
@@ -242,6 +246,7 @@ test.describe("Apply & restart", () => {
 
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-home").click();
     await page.getByTestId("group-consumers").click();
 
     const applyBtn = page.getByTestId("restart-apply-button");

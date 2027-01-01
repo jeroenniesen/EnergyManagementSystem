@@ -1,3 +1,4 @@
+import { SmartPlugs } from "./SmartPlugs";
 // Insights view (redesign 2026-12-13): one period control, then the household's journey to a lower
 // bill — your bill · where the money went · expensive moments · what you can do (incl. the full
 // Kansen list, which used to be its own tab) · how well the system did (the three scores) · energy
@@ -594,6 +595,7 @@ export function Insights({
         </p>
       )}
 
+      <SmartPlugs key={period + anchor} initial={period} anchor={anchor} />
       {report && hasData && f && (
         <>
           {/* 1. Your bill */}

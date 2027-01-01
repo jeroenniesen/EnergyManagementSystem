@@ -3,6 +3,17 @@ import { expect, test } from "./test";
 
 import { mockRoute } from "./route-mock";
 
+async function signInAdmin(page: Page) {
+  const login = await page.request.post("/api/auth/login", {
+    data: { username: "e2e-admin", password: "e2e-password-1234" },
+  });
+  expect(login.ok()).toBeTruthy();
+  const { token } = await login.json();
+  await page.context().setExtraHTTPHeaders({});
+  await page.addInitScript((t) => localStorage.setItem("ems.token", t), token);
+  return token;
+}
+
 // A small stand-in schema for the mocked-API tests (so they never touch the shared dev DB
 // or race other workers). The real schema is exercised by the read-only tests below.
 const SCHEMA = [
@@ -43,6 +54,7 @@ test.describe("EMS settings", () => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
     // Account / API tokens live under Access & security — not above the Settings menu.
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-access").click();
     const panel = page.getByTestId("account-tokens");
     await expect(panel).toBeVisible();
@@ -55,6 +67,7 @@ test.describe("EMS settings", () => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
     // Sidebar → open the Planner section in the content pane (one section at a time now).
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-planner").click();
     const field = page.getByTestId("field-planner.solar_confidence");
     await expect(field).toBeVisible();
@@ -66,6 +79,7 @@ test.describe("EMS settings", () => {
   test("control section shows a read-only automation-bounds overview", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-control").click();
     const card = page.getByTestId("automation-bounds");
     await expect(card).toBeVisible();
@@ -78,9 +92,11 @@ test.describe("EMS settings", () => {
 
   // #197: main fuse must be chosen explicitly — unset shows a hint; custom reveals watts.
   test("main fuse picker defaults to unset with a hint; custom reveals watts", async ({ page }) => {
+    await signInAdmin(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    await page.getByTestId("group-control").click();
+    await page.getByTestId("topic-home").click();
+    await page.getByTestId("group-grid").click();
     const fuse = page.getByTestId("field-control.grid_fuse");
     await expect(fuse).toBeVisible();
     await expect(fuse.locator("select")).toHaveValue("unset");
@@ -100,6 +116,7 @@ test.describe("EMS settings", () => {
   }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-planner").click();
     const hint = page.getByTestId("scenario-intelligence-hint");
     await expect(hint).toBeVisible();
@@ -118,8 +135,8 @@ test.describe("EMS settings", () => {
     const s = page.getByTestId("settings");
     await expect(s).toBeVisible();
     // The sidebar lists the section titles (grouped under the settings headers).
-    await expect(s).toContainText("Verbinding");
-    await expect(s).toContainText("Energiemeters (HomeWizard)");
+    await expect(s).toContainText("Netaansluiting en laadgroep");
+    await expect(s.getByTestId("group-meters")).toBeVisible();
     await expect(s).toContainText("Je installatie");
     await expect(s).toContainText("Persoonlijk");
     await expect(s).toContainText("Beheer");
@@ -127,6 +144,7 @@ test.describe("EMS settings", () => {
     await expect(page.getByTestId("account-tokens")).toHaveCount(0);
     await expect(page.getByTestId("settings-access")).toHaveCount(0);
     // Opening a section shows its fields in the (single-column) content pane.
+    await page.getByTestId("topic-personal").click();
     await page.getByTestId("group-ui").click();
     await expect(page.getByTestId("field-ui.theme")).toBeVisible();
     // The dashboard panels must be hidden while the Settings view is active.
@@ -138,6 +156,7 @@ test.describe("EMS settings", () => {
   }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-planner").click();
     // The advanced planner economics are collapsed by default...
     await expect(page.getByTestId("field-planner.round_trip_efficiency")).toHaveCount(0);
@@ -151,6 +170,7 @@ test.describe("EMS settings", () => {
     page, request,
   }) => {
     const settings = await (await request.get("/api/settings")).json();
+    settings.installation_admin = true;
     Object.assign(settings.values, {
       "meters.p1_ip": "192.0.2.10", "meters.solar_ip": "192.0.2.11", "meters.car_ip": "",
       "battery.indevolt_ip": "192.0.2.20", "battery.indevolt_port": 8091,
@@ -158,15 +178,17 @@ test.describe("EMS settings", () => {
       "site.lat": 0, "site.lon": -4.125,
     });
     await page.route("**/api/settings", route => route.fulfill({ json: settings }));
-    await page.goto("/#manage/settings/meters");
+    await page.goto("/#manage/settings/charger");
     const balancing = page.getByTestId("field-house.charger_load_balancing");
     await expect(balancing).toContainText("Dynamische load balancing");
     await expect(balancing.getByRole("switch")).not.toBeChecked();
     await balancing.getByRole("switch").click();
     await expect(balancing.getByRole("switch")).toBeChecked();
     await balancing.getByRole("switch").click();
+    await page.goto("/#manage/settings/meters");
     const summary = page.getByTestId("settings-setup-link");
     await expect(summary.locator("dd")).toHaveText(["192.0.2.10", "192.0.2.11", "Niet ingesteld"]);
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-battery").click();
     await expect(summary.locator("dd")).toHaveText(["192.0.2.20", "192.0.2.21", "192.0.2.22", "8091"]);
     const layout = () => summary.locator("dl > div").evaluateAll(items =>
@@ -178,6 +200,7 @@ test.describe("EMS settings", () => {
     expect(new Set(await layout()).size).toBe(4);
     expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByTestId("topic-home").click();
     await page.getByTestId("group-site").click();
     await expect(summary.locator("dd")).toHaveText(["0°", "-4,125°"]);
     await expect(summary).not.toContainText("standaardwaarden");
@@ -186,6 +209,7 @@ test.describe("EMS settings", () => {
 
   test("installation fields reflow, remain searchable and save only edited values", async ({ page, request }) => {
     const settings = await (await request.get("/api/settings")).json();
+    settings.installation_admin = true;
     Object.assign(settings.values, { "battery.usable_kwh": 10.8, "solar.forecast_provider": "solcast" });
     const posts: unknown[] = [];
     await page.route("**/api/settings", async route => {
@@ -206,14 +230,16 @@ test.describe("EMS settings", () => {
     expect(await rows()).toBe(2);
     expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(320);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByTestId("field-battery.usable_kwh").locator("input").fill("11");
+    const capacity = page.getByTestId("field-battery.usable_kwh").locator("input");
+    await capacity.fill("11");
+    await capacity.blur();
+    await page.getByTestId("settings-save").click();
+    await expect(page.getByTestId("settings-saved")).toBeVisible();
+    expect(posts).toEqual([{ "battery.usable_kwh": 11 }]);
     await page.getByTestId("settings-search").fill("hellingshoek");
     await page.getByTestId("group-site").click();
     await expect(page.getByTestId("field-site.tilt")).toBeVisible();
     await expect(page.getByTestId("field-solar.solcast_api_key")).toHaveCount(1);
-    await page.getByTestId("settings-save").click();
-    await expect(page.getByTestId("settings-saved")).toBeVisible();
-    expect(posts).toEqual([{ "battery.usable_kwh": 11 }]);
   });
 
   test("mobile location flags matching defaults and distinguishes missing data", async ({ page, request }) => {
@@ -239,15 +265,18 @@ test.describe("EMS settings", () => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
     // Commissioning-only fields are not editable here; the section points to Setup instead.
+    await page.getByTestId("topic-home").click();
     await page.getByTestId("group-meters").click();
     await expect(page.getByTestId("settings-setup-link")).toBeVisible();
     await expect(page.getByTestId("field-meters.p1_ip")).toHaveCount(0);
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-battery").click();
     await expect(page.getByTestId("field-battery.indevolt_ip")).toHaveCount(0);
+    await page.getByTestId("topic-home").click();
     await page.getByTestId("group-site").click();
     await expect(page.getByTestId("field-site.lat")).toHaveCount(0);
     await expect(page.getByTestId("field-site.kwp")).toBeVisible();
-    await page.getByTestId("group-prices").click();
+    await page.getByTestId("topic-contract").click();
     await expect(page.getByTestId("field-prices.tibber_token")).toBeVisible();
     // Connection fields are flagged as needing a restart (#178: explicit apply badge).
     await expect(page.getByTestId("apply-prices.tibber_token")).toHaveText("needs restart");
@@ -256,6 +285,7 @@ test.describe("EMS settings", () => {
   test("live planner knobs show active-now apply badge", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-planner").click();
     await expect(page.getByTestId("apply-planner.solar_confidence")).toHaveText("Direct na opslaan");
   });
@@ -265,6 +295,7 @@ test.describe("EMS settings", () => {
   }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-control").click();
     const watch = page.getByTestId("field-control.dry_run");
     await expect(watch).toBeVisible();
@@ -284,15 +315,10 @@ test.describe("EMS settings", () => {
     const key = "strategy.nightly_full";
     const original = await (await request.get("/api/strategy")).json();
     expect(original.nightly_full).toBe(false);
-    const login = await request.post("/api/auth/login", {
-      data: { username: "e2e-admin", password: "e2e-password-1234" },
-    });
-    expect(login.ok()).toBeTruthy();
-    const { token } = await login.json();
-    await page.context().setExtraHTTPHeaders({});
-    await page.addInitScript((t) => localStorage.setItem("ems.token", t), token);
+    const token = await signInAdmin(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-strategy").click();
     const toggle = page.getByRole("switch", { name: /Elke nacht vol/ });
     await expect(toggle).not.toBeChecked();
@@ -318,6 +344,7 @@ test.describe("EMS settings", () => {
   }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-strategy").click();
     const sw = page.locator("#set-strategy\\.summer_grid_topup");
     await expect(sw).toBeVisible();
@@ -393,6 +420,7 @@ test.describe("EMS settings", () => {
     });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-personal").click();
     await page.getByTestId("group-ui").click();
     // No save bar until something is dirty.
     await expect(page.getByTestId("settings-savebar")).toHaveCount(0);
@@ -418,6 +446,7 @@ test.describe("EMS settings", () => {
     });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-personal").click();
     await page.getByTestId("group-ui").click();
     await page.locator("#set-ui\\.theme").selectOption("dark");
     await expect(page.getByTestId("settings-savebar")).toBeVisible();
@@ -460,6 +489,7 @@ test.describe("EMS settings", () => {
     });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-planner").click();
     // charge_slots is advanced here — reveal it, then edit.
     await page.getByTestId("settings-advanced-toggle").click();
@@ -489,6 +519,7 @@ test.describe("EMS settings", () => {
     });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-personal").click();
     await page.getByTestId("group-ui").click();
     // The Save button lives in the sticky bar, which only exists once something is dirty.
     await expect(page.getByTestId("settings-save")).toHaveCount(0);
@@ -505,15 +536,17 @@ test.describe("EMS settings", () => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
     // Starts on the section list: the sidebar is shown, the content pane hidden.
-    await expect(page.getByTestId("group-ui")).toBeVisible();
+    await expect(page.getByTestId("topic-personal")).toBeVisible();
     await expect(page.getByTestId("settings-back")).toBeHidden();
     // Drill into a section: the content pane shows, the back button appears.
+    await page.getByTestId("topic-personal").click();
     await page.getByTestId("group-ui").click();
     await expect(page.getByTestId("field-ui.theme")).toBeVisible();
-    await expect(page.getByTestId("settings-back")).toBeVisible();
+    await expect(page.locator(".task-parent")).toBeVisible();
     // Back returns to the list.
-    await page.getByTestId("settings-back").click();
+    await page.locator(".task-parent").click();
     await expect(page.getByTestId("group-ui")).toBeVisible();
+    await page.getByTestId("settings-back").click();
     await expect(page.getByTestId("field-ui.theme")).toBeHidden();
   });
 
@@ -545,7 +578,7 @@ test.describe("EMS settings", () => {
     });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    await page.getByTestId("group-prices").click();
+    await page.getByTestId("topic-contract").click();
     const sel = page.locator("#set-prices\\.export_price_model");
     // No raw snake_case tokens on screen — options are humanised.
     await expect(sel.locator("option")).toContainText(["Net metering", "Spot minus tax", "Fixed"]);
@@ -575,6 +608,7 @@ test.describe("EMS settings", () => {
     });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-personal").click();
     await page.getByTestId("group-ui").click();
     await page.locator("#set-ui\\.theme").selectOption("dark");
     await page.getByTestId("settings-save").click();
@@ -689,6 +723,7 @@ test.describe("EMS settings", () => {
       });
       await page.goto("/");
       await page.getByTestId("nav-manage").click();
+      await page.getByTestId("topic-storage").click();
       await page.getByTestId("group-battery").click();
 
       const hints = page.getByTestId("night-reserve-hints");
@@ -708,6 +743,7 @@ test.describe("EMS settings", () => {
       );
       await page.reload();
       await page.getByTestId("nav-manage").click();
+      await page.getByTestId("topic-storage").click();
       await page.getByTestId("group-battery").click();
       await expect(page.getByTestId("night-reserve-learned")).toContainText("onvoldoende meetdata");
       await expect(page.getByTestId("night-reserve-example")).toContainText("2.0 kWh nacht-reserve");
@@ -769,6 +805,7 @@ test.describe("EMS settings", () => {
       });
       await page.goto("/");
       await page.getByTestId("nav-manage").click();
+      await page.getByTestId("topic-storage").click();
       await page.getByTestId("group-battery").click();
 
       await expect(page.getByTestId("night-reserve-winter-inactive")).toBeVisible();
@@ -856,15 +893,18 @@ test.describe("EMS settings", () => {
       });
       await page.goto("/");
       await page.getByTestId("nav-manage").click();
+      await page.getByTestId("topic-storage").click();
       await page.getByTestId("group-battery").click();
       await expect(page.getByTestId("night-reserve-hints")).toBeVisible();
       await expect(page.locator("#set-battery\\.night_reserve_kwh")).toBeEnabled();
 
+      await page.getByTestId("topic-storage").click();
       await page.getByTestId("group-strategy").click();
       await page.locator("#set-strategy\\.mode").selectOption("winter");
       await page.getByTestId("settings-save").click();
       await expect(page.getByTestId("settings-saved")).toBeVisible();
 
+      await page.getByTestId("topic-storage").click();
       await page.getByTestId("group-battery").click();
       await expect(page.getByTestId("night-reserve-winter-inactive")).toBeVisible();
       await expect(page.locator("#set-battery\\.night_reserve_kwh")).toBeDisabled();
@@ -914,6 +954,7 @@ test.describe("EMS settings", () => {
       });
       await page.goto("/");
       await page.getByTestId("nav-manage").click();
+      await page.getByTestId("topic-storage").click();
       await page.getByTestId("group-planner").click();
 
       await expect(page.getByTestId("advisor-solar-confidence")).toBeVisible();
@@ -968,6 +1009,7 @@ test.describe("EMS settings", () => {
       });
       await page.goto("/");
       await page.getByTestId("nav-manage").click();
+      await page.getByTestId("topic-storage").click();
       await page.getByTestId("group-planner").click();
 
       await page.getByRole("button", { name: "Apply suggested solar confidence 65 percent" })
@@ -1014,6 +1056,7 @@ test.describe("EMS settings", () => {
       });
       await page.goto("/");
       await page.getByTestId("nav-manage").click();
+      await page.getByTestId("topic-storage").click();
       await page.getByTestId("group-planner").click();
 
       const match = page.getByTestId("advisor-solar-confidence-match");
@@ -1087,6 +1130,8 @@ test.describe("EMS settings", () => {
     });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
+    await page.getByTestId("group-overview").click();
     const panel = page.getByTestId("live-writing-panel");
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("heading", { name: "Live schrijven" })).toBeVisible();
@@ -1108,6 +1153,7 @@ test.describe("EMS settings", () => {
   test("#323: must-charge strategy fields visible (basic + advanced)", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-strategy").click();
     await expect(page.getByTestId("field-planner.must_charge_enabled")).toBeVisible();
     await expect(page.getByTestId("field-planner.must_charge_target_soc")).toBeVisible();
@@ -1119,6 +1165,7 @@ test.describe("EMS settings", () => {
   test("#324: max buy price field is on Strategy without Advanced", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-strategy").click();
     const field = page.getByTestId("field-planner.max_buy_eur_per_kwh");
     await expect(field).toBeVisible();
@@ -1130,6 +1177,7 @@ test.describe("EMS settings", () => {
   test("commitment switch cap is on Control without Advanced", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-control").click();
     const field = page.getByTestId("field-control.max_commitment_switches_per_day");
     await expect(field).toBeVisible();
@@ -1140,6 +1188,7 @@ test.describe("EMS settings", () => {
   test("daily grid-charge cap slider is on Strategy without Advanced", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-strategy").click();
     const field = page.getByTestId("field-planner.max_daily_grid_charge_kwh");
     await expect(field).toBeVisible();
@@ -1217,6 +1266,7 @@ test.describe("#366 stable number inputs", () => {
     const { mocked } = await mockReserveSettings(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await expect(input).toBeVisible();
@@ -1236,6 +1286,7 @@ test.describe("#366 stable number inputs", () => {
     await mockReserveSettings(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await input.click();
@@ -1258,6 +1309,7 @@ test.describe("#366 stable number inputs", () => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
     // Phone width starts on the section list; the field is in the pane behind it.
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-battery").click();
     const input = page.locator("#set-battery\\.min_reserve_soc");
     const unit = page.getByTestId("unit-battery.min_reserve_soc");
@@ -1282,6 +1334,7 @@ test.describe("#366 stable number inputs", () => {
     const { posts } = await mockReserveSettings(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await input.fill("20");
@@ -1297,6 +1350,7 @@ test.describe("#366 stable number inputs", () => {
     await mockReserveSettings(page, { rejectOutOfRange: true });
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-battery").click(); // Settings opens on Overview
     const input = page.locator("#set-battery\\.min_reserve_soc");
     await input.fill("1");
@@ -1310,8 +1364,9 @@ test.describe("#366 stable number inputs", () => {
   });
 });
 
-test("installation status distinguishes towers, retries a missing meter and keeps the settings draft", async ({ page, request }) => {
+test("installation status distinguishes towers, retries a missing meter and asks before discarding a draft", async ({ page, request }) => {
   const settings = await (await request.get("/api/settings")).json();
+  settings.installation_admin = true;
   Object.assign(settings.values, { "battery.indevolt_ip": "192.0.2.20", "battery.indevolt_ips_extra": "192.0.2.21",
     "meters.p1_ip": "192.0.2.10", "meters.car_ip": "", "meters.solar_ip": "" });
   await page.route("**/api/settings", r => r.fulfill({ json: settings }));
@@ -1322,12 +1377,18 @@ test("installation status distinguishes towers, retries a missing meter and keep
   } }));
   await page.goto("/#manage/settings/battery");
   const capacity = page.getByTestId("field-battery.usable_kwh").locator("input").last();
+  const saved = await capacity.inputValue();
   await capacity.fill("12.5");
   await capacity.blur();
+  page.once("dialog", dialog => dialog.dismiss());
+  await page.getByTestId("topic-admin").click();
+  await expect(capacity).toHaveValue("12.5");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByTestId("topic-admin").click();
   await page.getByTestId("group-overview").click();
   const status = page.getByTestId("installation-status");
   await expect(status).toContainText("1/3");
-  await expect(page.getByTestId("strategy-auto")).toBeDisabled();
+  await expect(page.getByTestId("settings-save")).toBeHidden();
   await expect(status).toContainText("64%");
   await expect(status).toContainText("Geen signaal");
   await status.getByRole("button", { name: "Diagnose" }).click();
@@ -1341,8 +1402,8 @@ test("installation status distinguishes towers, retries a missing meter and keep
   const mainTower = status.locator("details").filter({ hasText: "Hoofdtoren" });
   await mainTower.locator("summary").click();
   await mainTower.getByRole("button", { name: "Aansluiting bekijken" }).click();
-  await expect(capacity).toHaveValue("12.5");
-  await page.getByTestId("settings-discard").click();
+  await expect(capacity).toHaveValue(saved);
+  await expect(page.getByTestId("settings-discard")).toBeHidden();
 });
 
 test("one-time trip requires a fresh feasibility check and includes the plan revision", async ({ page }) => {
@@ -1370,4 +1431,77 @@ test("one-time trip requires a fresh feasibility check and includes the plan rev
   await save.click();
   await expect(trip).toContainText("Rit opgeslagen");
   expect(writes).toEqual([{ ready_by: expect.any(String), min_pct: 81, revision: 3 }]);
+});
+
+test("an operate token can read the circuit but cannot edit it", async ({ page }) => {
+  await page.goto("/#manage/settings/grid");
+  await expect(page.getByTestId("field-ev.circuit_a").locator("input")).toBeDisabled();
+  await expect(page.getByTestId("field-control.grid_fuse").locator("select")).toBeDisabled();
+});
+
+test("a conflicting circuit change is read back and requires a new review", async ({ page, request }) => {
+  const settings = await (await request.get("/api/settings")).json();
+  settings.installation_admin = true;
+  settings.configured_limits = ["ev.circuit_a"];
+  settings.values["ev.circuit_a"] = 13;
+  let writes = 0;
+  await page.route("**/api/settings", async route => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const expected = JSON.parse(req.headers()["x-ems-expected-limits"]);
+      expect(req.postDataJSON()).toEqual({ "ev.circuit_a": 16 });
+      expect(expected["ev.circuit_a"]).toBe(writes === 0 ? 13 : 10);
+      if (++writes === 1) {
+        settings.values["ev.circuit_a"] = 10;
+        return route.fulfill({ status: 409, json: { detail: "limits_changed" } });
+      }
+      settings.values["ev.circuit_a"] = 16;
+    }
+    await route.fulfill({ json: settings });
+  });
+  await page.goto("/#manage/settings/grid");
+  const input = page.getByTestId("field-ev.circuit_a").locator("input");
+  await input.fill("16");
+  await input.blur();
+  const save = page.getByTestId("settings-save");
+  await save.click();
+  await expect(page.locator(".settings-review")).toContainText("13");
+  expect(writes).toBe(0);
+  await save.click();
+  await expect(page.locator(".settings-msg-err")).toContainText("andere waarden");
+  await expect(input).toHaveValue("16");
+  await save.click();
+  await expect(page.locator(".settings-review")).toContainText("10");
+  expect(writes).toBe(1);
+  await save.click();
+  await expect(page.getByTestId("settings-saved")).toBeVisible();
+  await page.reload();
+  await expect(input).toHaveValue("16");
+  expect(writes).toBe(2);
+});
+
+test("a failed circuit save keeps the draft and cancelling Back preserves the previous page", async ({ page, request }) => {
+  const settings = await (await request.get("/api/settings")).json();
+  settings.installation_admin = true;
+  settings.values["ev.circuit_a"] = 13;
+  await page.route("**/api/settings", route => route.request().method() === "POST"
+    ? route.fulfill({ status: 503, body: "unavailable" })
+    : route.fulfill({ json: settings }));
+  await page.goto("/#manage/settings/home");
+  await page.getByTestId("group-grid").click();
+  const input = page.getByTestId("field-ev.circuit_a").locator("input");
+  await input.fill("16");
+  await input.blur();
+  const save = page.getByTestId("settings-save");
+  await save.click();
+  await save.click();
+  await expect(page.locator(".settings-msg-err")).toContainText("503");
+  page.once("dialog", dialog => dialog.dismiss());
+  await page.goBack();
+  await expect(input).toHaveValue("16");
+  await expect(page).toHaveURL(/#manage\/settings\/grid$/);
+  page.once("dialog", dialog => dialog.accept());
+  await page.goBack();
+  await expect(page).toHaveURL(/#manage\/settings\/home$/);
+  await expect(page.getByTestId("group-grid")).toBeVisible();
 });

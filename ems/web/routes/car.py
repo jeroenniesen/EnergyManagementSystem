@@ -37,6 +37,17 @@ from ems.web.authz import Tier, effective_rank
 from ems.web.context import AppContext, history_row_cap
 
 
+def request_trial_capture(request: Request, settings: dict) -> None:
+    """Optional wake-up after a committed edit. A missed wake falls back to the normal loop."""
+    try:
+        state = request.app.state
+        trial = getattr(state, "ev_comparison", None)
+        if trial:
+            trial.request_capture(settings, getattr(state, "charger", None))
+    except Exception:
+        logging.getLogger(__name__).warning("Car trial wake-up unavailable")
+
+
 async def car_soc_estimate(
     ctx: AppContext, now: datetime, anchor_pct: float, anchor_ts: str
 ) -> dict | None:
@@ -499,6 +510,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                 {"ready_by": ready.isoformat(), "min_pct": trip.min_pct,
                  "actor": getattr(principal, "username", None)},
             )
+        request_trial_capture(request, ctx.settings_cache)
         return result
 
     @router.delete("/api/car/next-trip")
@@ -514,6 +526,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                 now.isoformat(), "config_change", "Restored the regular car schedule",
                 {"actor": getattr(principal, "username", None)},
             )
+        request_trial_capture(request, ctx.settings_cache)
         return await gather_car_plan(ctx, now)
 
     @router.post("/api/car/departure")
@@ -561,6 +574,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                  "day": day, "ready_by": clock, "previous": option["override"],
                  "regular": option["regular"], "target": option["target"]},
             )
+        request_trial_capture(request, ctx.settings_cache)
         return JSONResponse({"saved": True})
 
     @router.get("/api/car/sessions")

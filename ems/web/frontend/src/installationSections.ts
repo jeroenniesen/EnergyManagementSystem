@@ -48,7 +48,7 @@ const dutchFields: Record<string, [string, string?]> = {
   "control.operational": ["Batterijbediening toestaan", "De bediening werkt alleen als Alleen meekijken uitstaat en de veiligheidscontroles slagen. Inschakelen vereist een beheerder en een herstart."],
   "control.grid_fuse": ["Hoofdzekering", "Kies de aansluiting in de meterkast."],
   "control.grid_limit_w": ["Eigen netlimiet", "Totale limiet in watt. Bij 0 staat deze controle uit."],
-  "ev.circuit_a": ["Laadgroep per fase", "De stroomsterkte van de afzonderlijke laadgroep in ampère. Laat op 0 als je die niet weet."],
+  "ev.circuit_a": ["Laadgroep per fase", "Neem het aantal ampère per fase van de aparte groepsautomaat. De laadlimiet van je laadpaal kan afwijken. Laat op 0 bij twijfel."],
   "ev.tibber_smart_charging": ["Ik gebruik Slim laden via Tibber", "Vergelijk je werkelijke laadbeurten met het proefplan van EMS. Dit wijzigt niets bij Tibber. Zet dit uit zodra Tibber het laden niet meer regelt."],
   "ev.soc_source": ["Bron van de accustand", "Kies één bron en sla op. Voor Tibber kun je daarna hier je auto koppelen."],
   "ev.advice_enabled": ["Laadadvies", "EMS berekent wanneer je voordelig kunt laden. Je bepaalt zelf wanneer de auto laadt."],

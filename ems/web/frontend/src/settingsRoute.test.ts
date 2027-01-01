@@ -89,7 +89,7 @@ describe("settings section hash (#368)", () => {
       "notify",
       "remote",
       "access",
-      "ui",
+      "ui", "home", "storage", "vehicle", "contract", "alerts", "away", "personal", "admin", "grid", "charger", "delivery",
     ]);
   });
 });

@@ -20,7 +20,7 @@ export const SETTINGS_SECTION_IDS = [
   "notify",
   "remote",
   "access",
-  "ui",
+  "ui", "home", "storage", "vehicle", "contract", "alerts", "away", "personal", "admin", "grid", "charger", "delivery",
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];

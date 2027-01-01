@@ -154,6 +154,8 @@ def test_requires_declaration_and_unchanged_plug():
         ctx.settings_cache["ev.tibber_smart_charging"] = True
         await tick(T)
         assert shadow.active
+        if interrupt == "departure":
+            history.car_trip_state.return_value = (None, 2)
         if interrupt == "cable":
             monitor.connection_epoch += 1
         if interrupt == "settings":
@@ -177,6 +179,7 @@ def test_requires_declaration_and_unchanged_plug():
     asyncio.run(simulate(False))
     asyncio.run(simulate("cable"))
     asyncio.run(simulate("settings"))
+    asyncio.run(simulate("departure"))
 
 
 def test_api_confirmation_is_not_implied_by_tibber_source(tmp_path):

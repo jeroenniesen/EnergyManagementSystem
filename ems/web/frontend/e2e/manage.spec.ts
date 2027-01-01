@@ -1,8 +1,4 @@
-// The Manage view + hash routing (feat/ux-batch-3): Settings / System / Audit fold into one
-// top-level "Manage" item with a segmented sub-nav. Covers the canonical hashes (#manage,
-// #manage/system, #manage/audit), the LEGACY redirects (#settings/#system/#audit — old bookmarks
-// and deep-links must keep working), the unknown-hash fallback, sub-tab switching, and that the
-// Settings section deep-link mechanics survive when Settings is mounted inside Manage.
+// Settings directory, legacy bookmarks and management destinations.
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./test";
 
@@ -42,32 +38,27 @@ test.describe("Manage view + hash routing", () => {
   test("legacy #settings redirects to Manage → Settings", async ({ page }) => {
     await page.goto("/#settings");
     await expect(page.getByTestId("nav-manage")).toHaveClass(/nav-active/);
-    await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("settings")).toBeVisible();
   });
 
   test("legacy #system redirects to Manage → System", async ({ page }) => {
     await page.goto("/#system");
     await expect(page.getByTestId("nav-manage")).toHaveClass(/nav-active/);
-    await expect(page.getByTestId("manage-tab-system")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("system")).toBeVisible();
   });
 
   test("legacy #audit redirects to Manage → Audit", async ({ page }) => {
     await page.goto("/#audit");
-    await expect(page.getByTestId("manage-tab-audit")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("audit")).toBeVisible();
   });
 
   test("canonical #manage opens the Settings sub-tab by default", async ({ page }) => {
     await page.goto("/#manage");
-    await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("settings")).toBeVisible();
   });
 
   test("canonical #manage/system deep-links straight to the System sub-tab", async ({ page }) => {
     await page.goto("/#manage/system");
-    await expect(page.getByTestId("manage-tab-system")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("system")).toBeVisible();
   });
 
@@ -81,10 +72,12 @@ test.describe("Manage view + hash routing", () => {
     await page.goto("/#manage");
     await expect(page.getByTestId("settings")).toBeVisible();
 
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("system")).toBeVisible();
     await expect(page.getByTestId("settings")).toHaveCount(0);
 
+    await page.getByTestId("manage-tab-settings").click();
     await page.getByTestId("manage-tab-audit").click();
     await expect(page.getByTestId("audit")).toBeVisible();
 
@@ -96,6 +89,7 @@ test.describe("Manage view + hash routing", () => {
     page,
   }) => {
     await page.goto("/#manage");
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page).toHaveURL(/#manage\/system$/);
     // A reload at the deep-link lands on the same sub-tab.
@@ -108,78 +102,44 @@ test.describe("Manage view + hash routing", () => {
     // a sidebar section opens it in the content pane exactly as before the restructure.
     await page.goto("/#manage");
     await expect(page.getByTestId("settings")).toBeVisible();
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-planner").click();
     await expect(page.getByTestId("settings")).toContainText("Planner-economie");
     // And a real field of that section is rendered (the section actually opened, not just its nav).
     await expect(page.getByTestId("field-planner.solar_confidence")).toBeVisible();
   });
 
-  // Mirrors StrategyCard's segmented-control keyboard test: arrow keys move focus AND select,
-  // wrapping at the ends, like a native tablist.
-  test("the sub-nav is keyboard-operable: arrow keys move focus and select", async ({ page }) => {
+  test("topics and management destinations support keyboard navigation", async ({ page }) => {
     await page.goto("/#manage");
-    const settingsTab = page.getByTestId("manage-tab-settings");
-    const systemTab = page.getByTestId("manage-tab-system");
-    const auditTab = page.getByTestId("manage-tab-audit");
-
-    await expect(settingsTab).toHaveAttribute("tabindex", "0");
-    await expect(systemTab).toHaveAttribute("tabindex", "-1");
-
-    await settingsTab.focus();
-    // "Inrichten" (UX review PR 8) follows Settings and keeps its #setup hash; then "Live gaan".
-    const setupTab = page.getByTestId("manage-tab-setup");
-    const goLiveTab = page.getByTestId("manage-tab-golive");
-    await settingsTab.press("ArrowRight");
-    await expect(setupTab).toHaveAttribute("aria-selected", "true");
-    await expect(setupTab).toBeFocused();
-    await expect(page).toHaveURL(/#setup$/);
-    await setupTab.press("ArrowRight");
-    await expect(goLiveTab).toHaveAttribute("aria-selected", "true");
-    await expect(goLiveTab).toBeFocused();
-    await expect(page.getByTestId("go-live")).toBeVisible();
-    await goLiveTab.press("ArrowRight");
-    await expect(systemTab).toHaveAttribute("aria-selected", "true");
-    await expect(systemTab).toBeFocused();
+    const home = page.getByTestId("topic-home");
+    await home.focus();
+    await home.press("Tab");
+    await expect(page.getByTestId("topic-storage")).toBeFocused();
+    await page.getByTestId("topic-admin").press("Enter");
+    await expect(page.getByTestId("topic-admin")).toHaveAttribute("aria-current", "page");
+    const panel = page.getByTestId("manage-panel");
+    await expect(panel).toHaveRole("region");
+    await expect(panel).toHaveAccessibleName("Instellingen");
+    await page.getByTestId("manage-tab-system").press("Enter");
+    await expect(panel).toHaveAccessibleName("Systeem");
     await expect(page.getByTestId("system")).toBeVisible();
-
-    await systemTab.press("ArrowRight");
-    await expect(auditTab).toHaveAttribute("aria-selected", "true");
-    await expect(auditTab).toBeFocused();
-    await expect(page.getByTestId("audit")).toBeVisible();
-
-    const profileTab = page.getByTestId("manage-tab-profile");
-    await auditTab.press("ArrowRight");
-    await expect(profileTab).toHaveAttribute("aria-selected", "true");
-    await expect(profileTab).toBeFocused();
-    await expect(page.getByTestId("profile")).toBeVisible();
-
-    // Wraps from the last tab back to the first.
-    await profileTab.press("ArrowRight");
-    await expect(settingsTab).toHaveAttribute("aria-selected", "true");
-    await expect(settingsTab).toBeFocused();
-    await expect(page.getByTestId("settings")).toBeVisible();
-
-    // ArrowLeft moves the other way.
-    await settingsTab.press("ArrowLeft");
-    await expect(profileTab).toHaveAttribute("aria-selected", "true");
-    await expect(profileTab).toBeFocused();
+    await page.getByTestId("manage-tab-settings").press("Enter");
+    await expect(page.getByTestId("hub-admin")).toBeVisible();
   });
 
-  test("each sub-tab exposes ARIA tab/tabpanel wiring", async ({ page }) => {
+  test("Tibber search distinguishes vehicle data, control and electricity prices", async ({ page }) => {
     await page.goto("/#manage");
-    const settingsTab = page.getByTestId("manage-tab-settings");
-    await expect(settingsTab).toHaveAttribute("role", "tab");
-    await expect(settingsTab).toHaveAttribute("id", "manage-tab-settings");
-    await expect(settingsTab).toHaveAttribute("aria-controls", "manage-panel-settings");
-
-    const panel = page.getByTestId("manage-panel");
-    await expect(panel).toHaveAttribute("role", "tabpanel");
-    await expect(panel).toHaveAttribute("id", "manage-panel-settings");
-    await expect(panel).toHaveAttribute("aria-labelledby", "manage-tab-settings");
-
-    await page.getByTestId("manage-tab-system").click();
-    await expect(panel).toHaveAttribute("id", "manage-panel-system");
-    await expect(panel).toHaveAttribute("aria-labelledby", "manage-tab-system");
+    await page.getByTestId("settings-search").fill("Tibber");
+    const results = page.locator(".settings-nav button");
+    await expect(results).toHaveText(["Accustand auto", "Wie regelt het laden?", "Stroomprijzen"]);
+    await results.nth(1).click();
+    await expect(page).toHaveURL(/#manage\/settings\/ev$/);
+    await expect(page.getByTestId("field-ev.tibber_smart_charging")).toBeVisible();
+    await page.getByTestId("settings-search").fill("Tibber prijs");
+    await expect(results).toHaveText(["Stroomprijzen"]);
+    await results.last().click();
+    await expect(page).toHaveURL(/#manage\/settings\/prices$/);
+    await expect(page.getByTestId("field-prices.tibber_token")).toBeVisible();
   });
 });
 
@@ -249,20 +209,21 @@ test.describe("Settings section hash (#368)", () => {
     page,
   }) => {
     await page.goto("/#manage");
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-control").click();
     await expect(page).toHaveURL(/#manage\/settings\/control$/);
     await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeVisible();
     await page.reload();
     await expect(page).toHaveURL(/#manage\/settings\/control$/);
     await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeVisible();
-    await expect(page.getByTestId("group-control")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("topic-admin")).toHaveAttribute("aria-current", "page");
   });
 
   test("a copied #manage/settings/ev URL opens the Car section", async ({ page }) => {
     await page.goto("/#manage/settings/ev");
-    await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("group-ev")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { level: 2, name: "Auto en laden", exact: true })).toBeVisible();
+    await expect(page.getByTestId("settings")).toBeVisible();
+    await expect(page.getByTestId("topic-vehicle")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { level: 2, name: "Accustand en laadadvies", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { level: 3, name: "Accustand auto", exact: true })).toBeVisible();
     await expect(page.getByTestId("field-ev.advice_enabled")).toBeVisible();
   });
@@ -271,29 +232,34 @@ test.describe("Settings section hash (#368)", () => {
     page,
   }) => {
     await page.goto("/#manage");
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-control").click();
     await expect(page).toHaveURL(/#manage\/settings\/control$/);
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-planner").click();
     await expect(page).toHaveURL(/#manage\/settings\/planner$/);
     await expect(page.getByRole("heading", { name: "Planner-economie" })).toBeVisible();
     await page.goBack();
+    await expect(page.getByTestId("hub-storage")).toBeVisible();
+    await page.goBack();
     await expect(page).toHaveURL(/#manage\/settings\/control$/);
     await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeVisible();
-    await expect(page.getByTestId("group-control")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("topic-admin")).toHaveAttribute("aria-current", "page");
   });
 
   test("Inrichten, Car and System deep links open the section and set the hash", async ({ page }) => {
     await page.goto("/#manage/settings/battery");
-    await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("group-battery")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Thuisaccu", exact: true })).toBeVisible();
+    await expect(page.getByTestId("settings")).toBeVisible();
+    await expect(page.getByTestId("topic-storage")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { name: "Capaciteit en reserves", exact: true })).toBeVisible();
     await expect(page).toHaveURL(/#manage\/settings\/battery$/);
 
     await page.goto("/#manage");
+    await page.getByTestId("topic-storage").click();
     await page.getByTestId("group-battery").click();
     await expect(page).toHaveURL(/#manage\/settings\/battery$/);
-    await expect(page.getByTestId("group-battery")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Thuisaccu", exact: true })).toBeVisible();
+    await expect(page.getByTestId("topic-storage")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { name: "Capaciteit en reserves", exact: true })).toBeVisible();
 
     await page.goto("/#setup");
     await page.getByTestId("setup-btn-battery").click();
@@ -305,7 +271,7 @@ test.describe("Settings section hash (#368)", () => {
     await page.locator(".ride-settings > summary").click();
     await page.getByTestId("car-config-settings-link").click();
     await expect(page).toHaveURL(/#manage\/settings\/ev$/);
-    await expect(page.getByTestId("group-ev")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("topic-vehicle")).toHaveAttribute("aria-current", "page");
 
     await page.route("**/api/accuracy**", (route) =>
       route.fulfill({
@@ -327,7 +293,7 @@ test.describe("Settings section hash (#368)", () => {
     await page.goto("/#manage/system");
     await page.getByTestId("health-action-link-solar").click();
     await expect(page).toHaveURL(/#manage\/settings\/planner$/);
-    await expect(page.getByTestId("group-planner")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("topic-storage")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("field-planner.solar_confidence")).toBeVisible();
   });
 
@@ -336,14 +302,17 @@ test.describe("Settings section hash (#368)", () => {
     await page.goto("/#manage");
     await expect(page.getByTestId("settings")).toHaveAttribute("data-mobile", "list");
     await expect(page.getByTestId("settings-back")).toBeHidden();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-control").click();
     await expect(page).toHaveURL(/#manage\/settings\/control$/);
     await expect(page.getByTestId("settings")).toHaveAttribute("data-mobile", "section");
-    await expect(page.getByTestId("settings-back")).toBeVisible();
+    await expect(page.locator(".task-parent")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId("hub-admin")).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/#manage$/);
     await expect(page.getByTestId("settings")).toHaveAttribute("data-mobile", "list");
-    await expect(page.getByTestId("group-control")).toBeVisible();
+    await expect(page.getByTestId("topic-admin")).toBeVisible();
     await expect(page.getByTestId("settings-back")).toBeHidden();
     await expect(page.getByRole("heading", { name: "Bediening & veiligheid" })).toBeHidden();
   });
@@ -352,22 +321,19 @@ test.describe("Settings section hash (#368)", () => {
     await page.goto("/#manage/settings/not-a-real-section");
     await expect(page).toHaveURL(/#manage\/settings\/not-a-real-section$/);
     await expect(page.getByTestId("settings-error")).toHaveCount(0);
-    await expect(page.getByTestId("group-overview")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("topic-admin")).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { name: "Installatiestatus" })).toBeVisible();
 
     await page.goto("/#manage");
     await expect(page).toHaveURL(/#manage$/);
-    await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("settings")).toBeVisible();
 
     await page.goto("/#manage/system");
     await expect(page).toHaveURL(/#manage\/system$/);
-    await expect(page.getByTestId("manage-tab-system")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("system")).toBeVisible();
 
     await page.goto("/#manage/audit");
     await expect(page).toHaveURL(/#manage\/audit$/);
-    await expect(page.getByTestId("manage-tab-audit")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("audit")).toBeVisible();
   });
 });

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 
+from ems.sources.tibber_inventory import inventory
 from ems.sources.vehicle import VehicleLevel, read_client
 from ems.storage import secret_box
 
@@ -70,6 +71,7 @@ def save_grant(path: Path, grant: dict):
 class TibberVehicle:
     def __init__(self, path: Path, *, db_path: str | None = None):
         self.trial_identity = None
+        self.inventory = None
         self.db_path = db_path
         self.path = path
         self._pending: tuple[dict, dict] | None = None
@@ -145,6 +147,7 @@ class TibberVehicle:
             return await self.fetch(client)
 
     async def fetch(self, client: httpx.AsyncClient) -> VehicleLevel:
+        self.inventory = None
         # A token may be single-use. Retry the write before another refresh,
         # without replacing an owner's newly linked car or recreating a removed grant.
         self._persist()
@@ -179,6 +182,8 @@ class TibberVehicle:
             self._persist()
             response = await device()
         data = response.raise_for_status().json()
+        if isinstance(data, dict) and data.get("id") == g["device_id"]:
+            self.inventory = inventory(data)
         level = observation(data, g["device_id"])
         if self.db_path and self._load() == g:
             from datetime import UTC, datetime

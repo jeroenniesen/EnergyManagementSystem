@@ -11,15 +11,15 @@ afterEach(() => setLangForTests("nl"));
 
 describe("non-admin account instead of Manage", () => {
   // Without a provider useI18n falls back to English.
-  test("the gear is labelled Profile for a non-admin and Manage for an admin", () => {
+  test("the gear is labelled Profile for a non-admin and Settings for an admin", () => {
     const nav = (canManage: boolean) => renderToStaticMarkup(
       <AppNavigation current="dashboard" onSelect={() => {}} canOperate canManage={canManage}>
         {null}
       </AppNavigation>,
     );
     expect(nav(false)).toContain(">Profile<");
-    expect(nav(false)).not.toContain(">Manage<");
-    expect(nav(true)).toContain(">Manage<");
+    expect(nav(false)).not.toContain(">Settings<");
+    expect(nav(true)).toContain(">Settings<");
   });
 
   test("the account page has no Manage sub-tabs or Settings", () => {

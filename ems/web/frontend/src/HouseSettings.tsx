@@ -1,3 +1,4 @@
+import { SmartPlugs } from "./SmartPlugs";
 import { useState, useEffect, type ReactNode } from "react";
 import { apiFetch } from "./auth";
 import { Icon, type IconName } from "./icons";
@@ -216,7 +217,7 @@ function reviewText(k: string) {
     )[k] || k
   );
 }
-function HousePreview(){
+export function HousePreview(){
   const value=useArt()
   return artValues(value)?<PersonalHouse value={value}/>:<img src={house} alt="" />
 }
@@ -661,6 +662,7 @@ function Household({
               />
             )}
           <ul>{tree(get("grid")!)}</ul>
+          {screen !== "add" && <SmartPlugs mode="setup" />}
           {editable && nodes.length < 48 && (
             <button
               className="hh-link hh-add"

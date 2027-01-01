@@ -1,0 +1,247 @@
+"""No live network, credentials or hardware are needed."""
+
+import asyncio
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from ems.consumers import sockets
+from ems.consumers.plug_history import CATALOG, PlugStore, delta, start_of
+from ems.consumers.sockets import Reading
+from ems.web.authz import Tier, required_tier
+from ems.web.routes.plugs import Plugs
+
+NOW = datetime(2027, 1, 1, 12, tzinfo=UTC)
+VALUES = ("Was", "washer", "Badkamer", "")
+WRITE = "/api/settings/plugs"
+
+
+@pytest.fixture()
+def store(tmp_path):
+    s = PlugStore(str(tmp_path / "data.sqlite"))
+    s.init()
+    with s.connection() as db:
+        db.execute("CREATE TABLE derived_samples(ts TEXT, non_ev_load_w REAL)")
+        db.execute("CREATE TABLE price_slots(start_ts TEXT, eur_per_kwh REAL)")
+        db.execute("INSERT INTO derived_samples VALUES(?,?)", (NOW.isoformat(), 2840))
+        db.execute("INSERT INTO price_slots VALUES(?,?)", (NOW.isoformat(), 0.25))
+    return s
+
+
+def test_catalog_and_access():
+    assert len({k["id"] for k in CATALOG}) == 29
+    assert required_tier(WRITE, "POST") == Tier.ADMIN
+    assert required_tier("/api/plugs", "GET") == Tier.VIEW
+
+
+def test_mdns(monkeypatch):
+    def item(ip, model):
+        return SimpleNamespace(ipv4=ip, txt={"serial": "ABCDEF123456", "product_type": model})
+
+    monkeypatch.setattr(
+        sockets.mdns,
+        "browse",
+        lambda *_: [
+            item("192.168.1.3", "HWE-SKT"),
+            item("127.0.0.1", "HWE-SKT"),
+            item("10.0.1.4", "HWE-P1"),
+        ],
+    )
+    assert sockets.sockets() == {"abcdef123456": "192.168.1.3"}
+
+
+def test_matter_power_energy_and_switch():
+    result = sockets.matter_readings(
+        [
+            {
+                "available": True,
+                "node_id": 1,
+                "attributes": {
+                    "1/144/8": 12300,
+                    "1/145/1": {"0": 1234000},
+                    "2/6/0": True,
+                    "3/144/8": 0,
+                },
+            }
+        ]
+    )
+    assert result["1/1"][1] == Reading(12.3, 1.234)
+    assert not result["1/2"][1].usable
+    assert result["1/3"][1].watts == 0
+
+
+def test_ha_units_and_staleness():
+    def state(unit, value, age):
+        return {
+            "entity_id": "sensor.plug",
+            "state": value,
+            "last_updated": (NOW - timedelta(seconds=age)).isoformat(),
+            "attributes": {"unit_of_measurement": unit, "state_class": "total_increasing"},
+        }
+
+    for stale in (state("W", "nan", 0), state("W", "0", 700), state("A", "3", 1)):
+        assert not sockets.ha_readings([stale], NOW)
+    assert sockets.ha_readings([state("Wh", "23", 0)], NOW)["sensor.plug"][1].kwh == 0.023
+    assert sockets.ha_readings([state("kW", "1.2", 0)], NOW)["sensor.plug"][1].watts == 1200
+
+
+def test_delta_gap_reset_negative():
+    assert delta((100, 5), Reading(10, 4), 60) == (None, False)
+    assert delta((100, None), Reading(200, None), 900) == (None, False)
+    assert delta((100, None), Reading(200, None), 60) == (0.0025, True)
+    assert delta((None, 0), Reading(None, 0), 60) == (0, False)
+    assert sockets.number(-100) is None
+
+
+def test_history(store):
+    uid = store.save(VALUES, "matter", "1/1", None, Reading(144, 1), NOW.timestamp())
+    with pytest.raises(sqlite3.IntegrityError):
+        store.save(VALUES, "matter", "1/1", None, Reading(144, 1), NOW.timestamp())
+    assert store.report(NOW, "now")["other"] == 2696
+    store.record({uid: Reading(0, 1.002)}, NOW.timestamp() + 60)
+    data = store.report(NOW + timedelta(seconds=61), "day")
+    assert data["devices"][0]["value"] == pytest.approx(0.002)
+    assert data["devices"][0]["cost"] == pytest.approx(0.0005)
+    assert store.report(NOW + timedelta(minutes=4), "now")["devices"][0]["value"] is None
+    assert store.report(NOW + timedelta(minutes=4), "year")["devices"][0]["value"] > 0
+    store.change(uid, None)
+    assert store.targets() == []
+
+
+def test_tariff_boundary(store):
+    ts = NOW.timestamp()
+    uid = store.save(VALUES, "matter", "one", None, Reading(600, 1), ts - 30)
+    store.record({uid: Reading(600, 1.01)}, ts + 30)
+    d = store.report(NOW + timedelta(seconds=30), "month")
+    assert d["devices"][0]["cost"] is None
+    assert d["conflict"] and d["other"] is None
+    with store.connection() as db:
+        assert [r[0] for r in db.execute("SELECT energy FROM plug_intervals")] == pytest.approx(
+            [0.005, 0.005]
+        )
+
+
+def test_dst_week():
+    day = datetime(2026, 3, 29, 23, tzinfo=ZoneInfo("Europe/Amsterdam"))
+    assert day.timestamp() - start_of(day, "day").timestamp() == 22 * 3600
+    assert start_of(day, "week").weekday() == 0
+
+
+def test_flow(store, monkeypatch):
+    ctx = SimpleNamespace(
+        store=SimpleNamespace(db_path=store.path),
+        settings_cache={"connection.use_live_devices": True, "meters.p1_ip": "10.0.0.1"},
+        site_tz=UTC,
+        house_layout=None,
+        dev_mode="live",
+    )
+    plugs = Plugs(ctx, lambda req: req.headers.get("demo") == "admin")
+    plugs.ready = True
+    app = FastAPI()
+    app.include_router(plugs.router())
+    calls = []
+
+    async def wizard(ip, serial, token=None):
+        calls.append(token)
+        return (None if len(calls) == 1 else "foo" * 10) if not token else Reading(144, 1)
+
+    monkeypatch.setattr(sockets, "wizard", wizard)
+    monkeypatch.setattr(sockets, "sockets", lambda: {"abcdef123456": "10.0.0.3"})
+    with TestClient(app) as c:
+        assert c.post(WRITE, json={"action": "discover"}).status_code == 403
+        assert not c.get("/api/plugs").json()["editable"]
+        c.headers.update({"demo": "admin"})
+
+        def post(action, **kwargs):
+            return c.post(WRITE, json={"action": action, **kwargs})
+
+        ctx.settings_cache["connection.use_live_devices"] = False
+        assert post("discover").status_code == 403
+        assert not c.get("/api/plugs").json()["editable"]
+        ctx.settings_cache["connection.use_live_devices"] = True
+        assert post("discover", ip="10.0.0.1").status_code == 422
+        choice = post("discover").json()["options"][0]["id"]
+        assert post("save", id=choice, name="x").status_code == 409
+        assert post("check", id=choice).json() == {"confirm": True}
+        assert post("check", id=choice).json()["watts"] == 144
+        assert post("save", id=choice, name="x", parent="ghost").status_code == 422
+        uid = post("save", id=choice, name="Oven").json()["id"]
+        assert post("save", id=choice, name="x").status_code == 409
+        assert store.credential("abcdef123456") == "foo" * 10
+        with store.connection() as db:
+            assert "foo" * 10 not in db.execute("SELECT credential FROM smart_plugs").fetchone()[0]
+        for _ in range(2):
+            out = c.get("/api/plugs?period=now")
+            assert "abcdef123456" not in out.text and "foo" * 10 not in out.text
+            assert out.json()["devices"][0]["name"] == "Oven"
+        assert c.get("/api/plugs?date=1999-01-01").status_code == 422
+        used = post("discover").json()["options"][0]
+        assert used["used"]
+        assert post("check", id=used["id"]).status_code == 409
+        assert len(calls) == 3
+        asyncio.run(plugs.sample())
+        assert calls[-1] == "foo" * 10
+        assert post("remove", id=uid).is_success
+
+
+def test_counter_gap_preserves_baseline_and_hides_tariff(store):
+    start = NOW.timestamp()
+    uid = store.save(VALUES, "matter", "one", None, Reading(300, 1), start)
+    store.record({uid: Reading(300)}, start + 60)
+    store.record({uid: Reading(300)}, start + 120)
+    store.record({uid: Reading(300, 1.02)}, start + 180)
+    report = store.report(NOW + timedelta(seconds=181), "day")
+    device = report["devices"][0]
+    assert device["value"] == pytest.approx(0.02)
+    assert device["estimated"] and device["partial"] and device["cost"] is None
+    assert delta((300, 1), Reading(300, 2), 90000) == (None, False)
+
+
+def test_past_day_and_no_double_count(store):
+    start = NOW.timestamp()
+    uid = store.save(VALUES, "matter", "one", None, Reading(300, 1), start)
+    store.record({uid: Reading(300, 1.01)}, start + 60)
+    later = NOW + timedelta(days=1)
+    assert store.report(later, "day")["devices"][0]["value"] is None
+    report = store.report(later, "day", NOW.date())
+    assert report["devices"][0]["value"] == pytest.approx(0.01)
+    assert report["other"] + 0.01 == pytest.approx(report["house"])
+    assert report["house"] == pytest.approx(2840 / 4000)
+    assert store.report(later, "month", NOW.date())["devices"][0]["value"] == pytest.approx(0.01)
+
+
+def test_ha_one_outlet_two_sensors():
+    power, energy = [
+        {
+            "entity_id": "sensor.kitchen_" + suffix,
+            "state": value,
+            "last_updated": NOW.isoformat(),
+            "attributes": {"unit_of_measurement": unit, "state_class": "total_increasing"},
+        }
+        for suffix, value, unit in (("power", "0.5", "kW"), ("energy", "780", "Wh"))
+    ]
+    paired = sockets.ha_readings([power, energy], NOW)
+    assert len(paired) == 1
+    assert list(paired.values())[0][1] == Reading(500, 0.78)
+    assert paired.keys() == sockets.ha_readings([energy], NOW).keys()
+
+
+def test_credential_failure_does_not_trigger_rediscovery(store, monkeypatch, caplog):
+    plugs = Plugs(SimpleNamespace(store=SimpleNamespace(db_path=store.path)), lambda _: False)
+    uid = store.save(VALUES, "homewizard", "one", "fake", Reading(330), NOW.timestamp())
+    plugs.addresses["one"] = "10.0.0.1"
+
+    def bad_token(_):
+        raise ValueError("private-error")
+
+    monkeypatch.setattr(plugs.store, "credential", bad_token)
+    for _ in range(2):
+        asyncio.run(plugs.sample())
+    assert uid in plugs.credential_failures and "one" in plugs.addresses
+    assert "private-error" not in caplog.text
+    assert caplog.text.count("credentials could not be read") == 1

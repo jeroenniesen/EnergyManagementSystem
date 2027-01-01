@@ -42,6 +42,21 @@ final class InstallationSettingsTests: XCTestCase {
         }
     }
 
+    func testLimitsCompareStoredValuesAndIgnoreInferredOnes() {
+        var model = InstallationSettings(values: [
+            "ev.circuit_a": .number(0), "control.grid_limit_w": .number(17250),
+            "control.grid_fuse": .string("3x25"), "ev.charger_kw": .number(11)
+        ], defaults: [:], access: .admin, configuredLimits: ["control.grid_limit_w"])
+        model.edit(.circuit, text: "16", winter: true)
+        XCTAssertEqual(model.limitBaseline(for: .meters), [
+            "ev.circuit_a": .null, "control.grid_fuse": .null, "control.grid_limit_w": .number(17250)
+        ])
+        model.accept(["ev.circuit_a": .number(16)], for: .meters)
+        XCTAssertEqual(model.limitBaseline(for: .meters)?["ev.circuit_a"], .number(16))
+        XCTAssertNil(model.limitBaseline(for: .charger)?["ev.circuit_a"])
+        XCTAssertNil(model.limitBaseline(for: .car))
+    }
+
     func testGridAndCircuitLimitsDoNotLeakBetweenDrafts() {
         var model = InstallationSettings.demo
         model.select(.gridFuse, .string("custom"))
@@ -60,6 +75,17 @@ final class InstallationSettingsTests: XCTestCase {
         XCTAssertFalse(model.dirty(.meters))
     }
 
+    func testChargerAndCircuitSaveOnlyTheirOwnChanges() {
+        var data = InstallationSettings.demo
+        data.edit(.chargerPower, text: "7", winter: true)
+        data.edit(.circuit, text: "13", winter: true)
+        XCTAssertEqual(data.changes(for: .charger, winter: true), ["ev.charger_kw": .number(7)])
+        XCTAssertEqual(data.changes(for: .meters, winter: true), ["ev.circuit_a": .number(13)])
+        data.discard(.charger)
+        XCTAssertTrue(data.dirty(.meters))
+        XCTAssertFalse(data.dirty(.car))
+    }
+
     func testLoadBalancingIsAnOptionalAdminSettingForTheHome() {
         let key = "house.charger_load_balancing"
         let older = InstallationSettings(values: [:], defaults: [:], access: .admin)
@@ -67,13 +93,13 @@ final class InstallationSettingsTests: XCTestCase {
         for role in [InstallationSettings.Access.readOnly, .operate, .admin] {
             var data = InstallationSettings(values: [key: .bool(false)], defaults: [:], access: role)
             data.select(.loadBalancing, .bool(true))
-            XCTAssertEqual(data.dirty(.meters), role == .admin)
+            XCTAssertEqual(data.dirty(.charger), role == .admin)
             XCTAssertFalse(data.dirty(.car))
             XCTAssertFalse(data.controlChanged)
             if role == .admin {
-                XCTAssertEqual(data.changes(for: .meters, winter: true)?[key]?.bool, true)
+                XCTAssertEqual(data.changes(for: .charger, winter: true)?[key]?.bool, true)
             }
-            data.discard(.meters)
+            data.discard(.charger)
             XCTAssertEqual(data.selection(.loadBalancing)?.bool, false)
         }
     }
@@ -229,6 +255,20 @@ final class InstallationSettingsTests: XCTestCase {
         }
     }
 
+    func testFuseSaveUsesStoredBaselineAndIncludesDerivedWatts() async throws {
+        let transport = InstallationTransport(role: "admin")
+        let client = APIClient(baseURL: URL(string: "http://ems.local")!, token: "test", transport: transport)
+        var draft = try await client.fetchInstallation()
+        draft.select(.gridFuse, .string("1x25"))
+        let response = try await client.saveInstallation(draft, page: .meters, winter: false)
+        let baseline = await transport.baseline
+        XCTAssertEqual(baseline, ["control.grid_fuse": .null, "ev.circuit_a": .number(16),
+                                  "control.grid_limit_w": .null])
+        draft.accept(response, for: .meters)
+        XCTAssertEqual(draft.limitBaseline(for: .meters)?["control.grid_limit_w"], .number(5750))
+        XCTAssertEqual(draft.limitBaseline(for: .meters)?["control.grid_fuse"], .string("1x25"))
+    }
+
     func testRejectedAndIncompleteSavesLeaveTheDraftAvailable() async throws {
         for status in [403, 422, 200] {
             let transport = InstallationTransport(role: "admin", rejectedSaveStatus: status)
@@ -249,6 +289,7 @@ final class InstallationSettingsTests: XCTestCase {
 
 private actor InstallationTransport: HTTPTransport {
     let role: String
+    var baseline: [String: JSONValue]?
     var body: [String: JSONValue]?
     let rejectedSaveStatus: Int?
     init(role: String, rejectedSaveStatus: Int? = nil) {
@@ -264,11 +305,14 @@ private actor InstallationTransport: HTTPTransport {
         case ("GET", "/api/auth"):
             json = #"{"required":true,"authenticated":true,"user":{"username":"demo","role":"\#(role)"}}"#
         case ("GET", "/api/settings"):
-            json = #"{"values":{"battery.usable_kwh":10.8,"site.lat":0,"site.lon":3},"schema":[{"key":"site.lat","default":0},{"key":"site.lon","default":3}]}"#
+            json = #"{"configured_limits":["ev.circuit_a"],"values":{"ev.circuit_a":16,"control.grid_fuse":"3x25","control.grid_limit_w":17250,"battery.usable_kwh":10.8,"site.lat":0,"site.lon":3},"schema":[{"key":"site.lat","default":0},{"key":"site.lon","default":3}]}"#
         case ("POST", "/api/settings"):
             body = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(request.httpBody))
+            if let header = request.value(forHTTPHeaderField: "X-EMS-Expected-Limits") {
+                baseline = try JSONDecoder().decode([String: JSONValue].self, from: Data(header.utf8))
+            }
             json = rejectedSaveStatus == nil
-                ? #"{"values":{"battery.usable_kwh":12.5,"site.lat":0,"site.lon":3}}"#
+                ? #"{"values":{"control.grid_fuse":"1x25","control.grid_limit_w":5750,"battery.usable_kwh":12.5,"site.lat":0,"site.lon":3}}"#
                 : #"{"values":{"site.lat":0}}"#
         default: throw APIClientError.invalidResponse
         }
