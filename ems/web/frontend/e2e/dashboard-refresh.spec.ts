@@ -12,6 +12,7 @@ test("an open dashboard refreshes with one request and a hidden tab with none", 
   await expect(page.getByRole("main")).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(asked).toContain("/api/battery-plan");
+  expect(asked).toContain("/api/plugs");
 
   asked.length = 0;
   const answer = page.waitForResponse("**/api/dashboard/refresh?*");
@@ -37,6 +38,9 @@ test("an open dashboard refreshes with one request and a hidden tab with none", 
   await page.clock.runFor(20 * 60_000);
   expect(asked).toEqual([]);
   const back = page.waitForResponse("**/api/dashboard/refresh?*");
+  const plugs = page.waitForResponse("**/api/plugs?period=now");
   await show("visible");
-  await back;
+  await Promise.all([back, plugs]);
+  await page.waitForLoadState("networkidle");
+  expect(asked.filter((path) => path === "/api/plugs")).toHaveLength(1);
 });
