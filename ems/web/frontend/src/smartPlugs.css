@@ -158,3 +158,37 @@
   margin: 0;
   accent-color: var(--accent);
 }
+
+.sp-rows {
+  margin: 0 0 10px;
+}
+.sp details {
+  margin-bottom: 14px;
+}
+.sp-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+.sp-rows dd {
+  margin: 0;
+  text-align: right;
+}
+.sp summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.sp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sp-actions button {
+  flex: 1;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}

@@ -6,7 +6,8 @@ import { pollVisible } from "./pollVisible";
 import "./smartPlugs.css";
 
 type Period = "now" | "day" | "week" | "month" | "year";
-type Platform = "homewizard" | "matter" | "ha";
+type Platform = "homewizard" | "shelly" | "matter" | "ha";
+type Purpose = "appliance" | "car" | "solar";
 type Source = {
   id: string;
   name: string;
@@ -14,6 +15,7 @@ type Source = {
   kwh: number | null;
   used: boolean;
   usable: boolean;
+  linked?: string;
 };
 type Draft = {
   id: string;
@@ -21,6 +23,8 @@ type Draft = {
   kind: string;
   room: string;
   parent: string;
+  purpose: Purpose;
+  switching: boolean;
 };
 type Device = Draft & {
   platform: Platform;
@@ -31,11 +35,13 @@ type Device = Draft & {
   partial: boolean;
   offline: boolean;
   credential_error?: boolean;
+  archived?: boolean;
   series: { label: string; value: number }[];
 };
 type Report = {
   editable: boolean;
   devices: Device[];
+  others?: Device[];
   house: number | null;
   other: number | null;
   conflict: boolean;
@@ -45,12 +51,14 @@ type Report = {
 type ResponseBody = {
   options?: Source[];
   confirm?: boolean;
+  password?: boolean;
   watts?: number | null;
   kwh?: number | null;
   id?: string;
 };
 const names = {
   homewizard: "HomeWizard",
+  shelly: "Shelly",
   matter: "Matter",
   ha: "Home Assistant",
 };
@@ -134,11 +142,13 @@ export function SmartPlugs({
   initial = "day",
   anchor,
   close,
+  platform,
 }: {
   mode?: "add" | "setup" | "today" | "insights";
   initial?: Period;
   anchor?: string;
   close?: () => void;
+  platform?: Platform;
 }) {
   const [period, choose] = useState<Period>(
     mode === "insights" ? initial : "now",
@@ -152,7 +162,8 @@ export function SmartPlugs({
   const [saved, notice] = useState("");
   const unit = period === "now" ? "W" : "kWh";
   const list = data?.devices ?? [];
-  const device = list.find((x) => x.id === focus);
+  const others = (data?.others ?? []).filter((x) => !x.archived);
+  const device = [...list, ...others].find((x) => x.id === focus);
   function finish(msg = "") {
     adding(false);
     editing(false);
@@ -178,7 +189,7 @@ export function SmartPlugs({
         )}
       </div>
     );
-  if (compact && !list.length) return null;
+  if (compact && !list.length && !(mode === "setup" && others.length)) return null;
   if (add || edit)
     return (
       <div className="sp">
@@ -187,6 +198,7 @@ export function SmartPlugs({
             key={device?.id ?? "new"}
             data={data}
             current={edit ? device : undefined}
+            first={platform}
             finish={finish}
           />
         ) : (
@@ -304,7 +316,9 @@ export function SmartPlugs({
                       <small>
                         {[
                           d.room,
-                          d.credential_error
+                          d.archived
+                            ? tr("Verwijderd", "Removed")
+                            : d.credential_error
                             ? tr("Toegang ontbreekt", "Access unavailable")
                             : d.offline
                               ? "Offline"
@@ -374,7 +388,7 @@ export function SmartPlugs({
                           })}
                         </p>
                       )}
-                      {data.editable && (
+                      {data.editable && !d.archived && (
                         <button type="button" onClick={() => editing(true)}>
                           {tr("Apparaat beheren", "Manage appliance")}
                         </button>
@@ -404,6 +418,30 @@ export function SmartPlugs({
               )}
             </p>
           )}
+          {data.editable &&
+            others.map((d) => (
+              <button
+                type="button"
+                className="sp-line"
+                key={d.id}
+                onClick={() => {
+                  show(d.id);
+                  editing(true);
+                }}
+              >
+                <span>
+                  <b>{d.name}</b>
+                  <small>
+                    {d.credential_error
+                      ? tr("Toegang ontbreekt", "Access unavailable")
+                      : d.purpose === "car"
+                        ? tr("Auto · telt niet mee als apparaat", "Car · not counted as an appliance")
+                        : tr("Zonnepanelen · telt niet mee als apparaat", "Solar panels · not counted as an appliance")}
+                  </small>
+                </span>
+                <Icon name="next" />
+              </button>
+            ))}
           {data.editable && mode !== "setup" && (
             <button
               type="button"
@@ -430,14 +468,16 @@ export function SmartPlugs({
 function Wizard({
   data,
   current,
+  first,
   finish,
 }: {
   data: Report;
   current?: Device;
+  first?: Platform;
   finish: (msg?: string) => void;
 }) {
   const [step, go] = useState(current ? 4 : 0),
-    [platform, via] = useState<Platform>(current?.platform ?? "homewizard");
+    [platform, via] = useState<Platform>(current?.platform ?? first ?? "homewizard");
   const [options, set] = useState<Source[]>([]),
     [reading, read] = useState<ResponseBody>({});
   const [draft, update] = useState<Draft>({
@@ -446,24 +486,48 @@ function Wizard({
     room: current?.room ?? "",
     kind: current?.kind ?? "other",
     parent: current?.parent ?? "",
+    purpose: current?.purpose ?? "appliance",
+    switching: current?.switching ?? false,
   });
+  // Set while an existing plug gets new access or is replaced. Its name and history stay.
+  const [target, relink] = useState("");
+  const [password, type] = useState(""),
+    [removing, remove] = useState(false);
   const [busy, wait] = useState(false),
     [error, fail] = useState(""),
     [group, select] = useState(0);
   const [distinct, confirmDistinct] = useState(false);
-  const mixed = !current && data.devices.some((d) => d.platform !== platform);
-  async function send(action: string, p = platform, id = draft.id) {
+  // With a hardware address EMS notices a double link itself. Without one, only the resident can.
+  const mixed =
+    !current && [...data.devices, ...(data.others ?? [])].some((d) => d.platform !== platform);
+  async function send(action: string, p = platform, id = draft.id, extra = {}) {
     wait(true);
     fail("");
     try {
       const r = await apiFetch("/api/settings/plugs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, platform: p, ...draft, id }),
+        body: JSON.stringify({
+          action,
+          platform: p,
+          ...draft,
+          id,
+          target,
+          ...(action === "check" ? { password } : {}),
+          ...extra,
+        }),
       });
       if (!r.ok) {
+        const code = (await r.json().catch(() => ({}))).detail;
         fail(
-          r.status === 409
+          code === "wrong_password"
+            ? tr("Dit wachtwoord klopt niet.", "That password is not correct.")
+            : code === "in_role"
+              ? tr(
+                  "EMS rekent met deze stekker. Kies eerst een andere bron bij Alle apparaten.",
+                  "EMS calculates with this plug. First choose another source under All devices.",
+                )
+            : r.status === 409
             ? tr(
                 "Controleer de stekker opnieuw. Deze keuze is verlopen of al gekoppeld.",
                 "Check again. This choice expired or was linked already.",
@@ -488,6 +552,7 @@ function Wizard({
       } else if (action === "check") {
         update({ ...draft, id });
         read(result);
+        if (!result.password) type("");
         go(2);
       } else
         finish(
@@ -501,11 +566,14 @@ function Wizard({
       wait(false);
     }
   }
+  const replacing = !!target;
   return (
     <fieldset disabled={busy} className="sp-form">
       <div className="sp-sum">
         <b>
-          {current
+          {replacing
+            ? tr("Opnieuw koppelen", "Link again")
+            : current
             ? tr("Beheren", "Manage")
             : tr("Stap ", "Step ") + (step + 1) + " / 5"}
         </b>
@@ -516,7 +584,7 @@ function Wizard({
       {step === 0 && (
         <>
           <h3>{tr("Hoe wil je verbinden?", "How do you want to connect?")}</h3>
-          {(["homewizard", "matter", "ha"] as Platform[]).map((p, i) => (
+          {(["shelly", "homewizard", "matter", "ha"] as Platform[]).map((p, i) => (
             <button
               className="sp-line"
               type="button"
@@ -532,6 +600,10 @@ function Wizard({
                 <small>
                   {
                     [
+                      tr(
+                        "Gen2 en nieuwer, zoals de Plug S Gen3",
+                        "Gen2 and newer, such as the Plug S Gen3",
+                      ),
                       tr(
                         "Energy Socket op je thuisnetwerk",
                         "Energy Socket on your network",
@@ -553,8 +625,8 @@ function Wizard({
           ))}
           <small>
             {tr(
-              "EMS meet alleen. Kies één bron per stekker.",
-              "EMS only measures. Choose one source per plug.",
+              "EMS schakelt nooit zelf. Kies één bron per stekker.",
+              "EMS never switches by itself. Choose one source per plug.",
             )}
           </small>
         </>
@@ -570,13 +642,17 @@ function Wizard({
               type="button"
               className="sp-line"
               key={o.id}
-              disabled={o.used || !o.usable}
+              disabled={
+                !o.usable || (o.linked ? o.linked !== target : o.used)
+              }
               onClick={() => void send("check", platform, o.id)}
             >
               <span>
                 <b>{o.name}</b>
                 <small>
-                  {o.used
+                  {o.linked && o.linked === target
+                    ? tr("Deze stekker", "This plug")
+                    : o.used
                     ? tr("Al gekoppeld", "Already paired")
                     : !o.usable
                       ? tr("Geen energiemeting", "No energy readings")
@@ -598,7 +674,29 @@ function Wizard({
       {step === 2 && (
         <>
           <h3>{options.find((o) => o.id === draft.id)?.name}</h3>
-          {reading.confirm ? (
+          {reading.password ? (
+            <form
+              className="sp-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send("check");
+              }}
+            >
+              <label>
+                {tr("Wachtwoord uit de Shelly-app", "Password from the Shelly app")}
+                <input
+                  type="password"
+                  autoComplete="off"
+                  maxLength={128}
+                  value={password}
+                  onChange={(e) => type(e.target.value)}
+                />
+              </label>
+              <button className="sp-primary" type="submit" disabled={!password}>
+                {tr("Verbinden", "Connect")}
+              </button>
+            </form>
+          ) : reading.confirm ? (
             <>
               <p>
                 {tr(
@@ -625,9 +723,11 @@ function Wizard({
               <button
                 type="button"
                 className="sp-primary"
-                onClick={() => go(3)}
+                onClick={() => (replacing ? void send("relink") : go(3))}
               >
-                {tr("Kies het apparaat", "Choose appliance")}
+                {replacing
+                  ? tr("Koppelen en geschiedenis houden", "Link and keep history")
+                  : tr("Kies het apparaat", "Choose appliance")}
               </button>
             </>
           )}
@@ -687,6 +787,28 @@ function Wizard({
               />
             </label>
           ))}
+          <label>
+            {tr("Wat meet deze stekker?", "What does this plug measure?")}
+            <select
+              value={draft.purpose}
+              onChange={(e) => update({ ...draft, purpose: e.target.value as Purpose })}
+            >
+              <option value="appliance">{tr("Een apparaat", "An appliance")}</option>
+              <option value="car">{tr("Het laden van de auto", "Charging the car")}</option>
+              <option value="solar">{tr("Zonnepanelen", "Solar panels")}</option>
+            </select>
+          </label>
+          <label className="sp-confirm">
+            <input
+              type="checkbox"
+              checked={draft.switching}
+              onChange={(e) => update({ ...draft, switching: e.target.checked })}
+            />
+            {tr(
+              "Ik wil deze stekker in EMS aan en uit kunnen zetten.",
+              "I want to switch this plug on and off in EMS.",
+            )}
+          </label>
           {!!data.parents.length && (
             <label>
               {tr("Waar wordt dit al gemeten?", "Already measured by")}
@@ -720,8 +842,8 @@ function Wizard({
           )}
           <small>
             {tr(
-              "De meting telt één keer mee in het huisverbruik.",
-              "This reading counts once in home use.",
+              "De meting telt één keer mee. Auto en zonnepanelen tellen niet als apparaat.",
+              "This reading counts once. A car or solar panels do not count as an appliance.",
             )}
           </small>
           <button
@@ -732,23 +854,35 @@ function Wizard({
           >
             {tr("Opslaan", "Save")}
           </button>
-          {current && (
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    tr(
-                      "Stekker en meetgeschiedenis verwijderen?",
-                      "Remove plug and measurement history?",
-                    ),
-                  )
-                )
-                  void send("remove");
-              }}
-            >
-              {tr("Verwijderen", "Remove")}
-            </button>
+          {current && !removing && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  relink(current.id);
+                  go(0);
+                }}
+              >
+                {tr("Opnieuw koppelen of vervangen", "Link again or replace")}
+              </button>
+              <button type="button" onClick={() => remove(true)}>
+                {tr("Verwijderen", "Remove")}
+              </button>
+            </>
+          )}
+          {current && removing && (
+            <div role="group" aria-label={tr("Verwijderen", "Remove")} className="sp-form">
+              <b>{tr("Wat doen we met de meetgeschiedenis?", "What about the measurement history?")}</b>
+              <button type="button" onClick={() => void send("remove", platform, current.id, { keep_history: true })}>
+                {tr("Stekker weg, geschiedenis houden", "Remove plug, keep history")}
+              </button>
+              <button type="button" onClick={() => void send("remove", platform, current.id)}>
+                {tr("Alles verwijderen", "Remove everything")}
+              </button>
+              <button type="button" onClick={() => remove(false)}>
+                {tr("Toch niet", "Never mind")}
+              </button>
+            </div>
           )}
         </>
       )}
@@ -770,11 +904,12 @@ function Wizard({
                 : "")}
         </p>
       )}
-      {step > 0 && !current && (
+      {step > 0 && (!current || replacing) && (
         <button
           type="button"
           onClick={() => {
             fail("");
+            type("");
             go(step - 1);
           }}
         >

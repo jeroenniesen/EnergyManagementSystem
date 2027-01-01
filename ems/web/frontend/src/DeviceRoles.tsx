@@ -1,0 +1,196 @@
+import { useEffect, useState } from "react";
+import { apiFetch } from "./auth";
+import { locale, tr } from "./i18n";
+
+type Role = "solar" | "ev";
+export type Roles = {
+  available: boolean;
+  editable: boolean;
+  leading?: boolean;
+  broken?: boolean;
+  pending?: boolean;
+  options?: Record<Role, { key: string; name: string }[]>;
+  chosen?: { leading: boolean; solar: string[]; ev: string[] } | null;
+  evidence?: {
+    since: string | null;
+    hours: number;
+    min_days: number;
+    min_hours: number;
+    last_difference: string | null;
+    checks: { days: boolean; hours: boolean; outage: boolean; restart: boolean };
+    passed: boolean;
+  };
+};
+
+const date = (stamp: string) =>
+  new Date(stamp).toLocaleString(locale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+/** What still has to happen before the new route may lead. */
+export function remaining(e: NonNullable<Roles["evidence"]>): string[] {
+  return [
+    (!e.checks.days || !e.checks.hours) &&
+      tr(`${e.min_days} dagen meelopen`, `run along for ${e.min_days} days`),
+    !e.checks.outage && tr("één meter of accutoren die even wegvalt", "one meter or battery that drops out for a moment"),
+    !e.checks.restart && tr("één herstart van EMS", "one restart of EMS"),
+  ].filter((x): x is string => !!x);
+}
+
+export function RolesView({ data, save, busy = false, note = "" }: {
+  data: Roles;
+  save: (choice: { leading: boolean; solar: string[]; ev: string[]; confirm: boolean }) => void;
+  busy?: boolean;
+  note?: string;
+}) {
+  const stored = data.chosen ?? { leading: false, solar: ["meter"], ev: ["meter"] };
+  const [draft, edit] = useState(stored);
+  const key = JSON.stringify(stored);
+  useEffect(() => edit(JSON.parse(key)), [key]);
+  const proof = data.evidence!;
+  const todo = remaining(proof);
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const moved = !data.chosen || !same(draft.solar, stored.solar) || !same(draft.ev, stored.ev);
+  const names: Record<Role, string> = {
+    solar: tr("Zon", "Solar"),
+    ev: tr("Laden van de auto", "Car charging"),
+  };
+  const meter = tr("De ingestelde meter", "The configured meter");
+  function submit(next: typeof draft, change: boolean) {
+    const warning = tr(
+      "EMS gaat na de herstart terug naar Alleen meekijken, tot je opnieuw live gaat. Teruggaan naar EMS 0.48 is met deze keuze niet veilig. Doorgaan?",
+      "After the restart EMS returns to Watch only until you go live again. Going back to EMS 0.48 is not safe with this choice. Continue?",
+    );
+    if (!change || window.confirm(warning)) save({ ...next, confirm: change });
+  }
+  return (
+    <section className="sp" aria-label={tr("Waarmee EMS rekent", "What EMS calculates with")} data-testid="device-roles">
+      <h3>{tr("Waarmee EMS rekent", "What EMS calculates with")}</h3>
+      {data.broken && (
+        <p role="alert">
+          {tr(
+            "De keuze van je apparaten is niet leesbaar. De accu regelt zichzelf tot je opnieuw kiest.",
+            "Your choice of devices cannot be read. The battery runs itself until you choose again.",
+          )}
+        </p>
+      )}
+      <dl className="sp-rows">
+        <div><dt>{tr("Net", "Grid")}</dt><dd>{tr("P1-meter", "P1 meter")}</dd></div>
+        <div><dt>{tr("Thuisaccu", "Home battery")}</dt><dd>Indevolt</dd></div>
+      </dl>
+      <p>
+        {data.leading
+          ? tr("EMS gebruikt de gekozen apparaten.", "EMS uses the chosen devices.")
+          : proof.passed
+            ? tr("De nieuwe rekenwijze gaf steeds dezelfde uitkomst. Je kunt hem nu gebruiken.",
+                 "The new calculation always gave the same result. You can use it now.")
+            : tr("EMS rekent zoals je gewend bent en controleert elke meting met een nieuwe rekenwijze. Je hoeft niets te doen.",
+                 "EMS calculates as you are used to and checks every reading with a new calculation. You do not need to do anything.")}
+      </p>
+      {!data.leading && !proof.passed && (
+        <small>
+          {proof.since ? tr("Gelijk sinds ", "Equal since ") + date(proof.since) + ". " : ""}
+          {todo.length > 0 && tr("Nog nodig: ", "Still needed: ") + todo.join(", ") + "."}
+        </small>
+      )}
+      {proof.last_difference && (
+        <small>{tr("Laatste verschil: ", "Last difference: ") + date(proof.last_difference)}</small>
+      )}
+      {data.editable && (stored.leading || proof.passed || data.broken) && (
+        <fieldset className="sp-form" disabled={busy}>
+          {stored.leading && (["solar", "ev"] as Role[]).map((role) => {
+            const options = data.options?.[role] ?? [];
+            if (options.length < 2 && same(draft[role], ["meter"])) return null;
+            return (
+              <div key={role} role="group" aria-label={names[role]}>
+                <b>{names[role]}</b>
+                {options.map((o) => (
+                  <label className="sp-confirm" key={o.key}>
+                    <input
+                      type="checkbox"
+                      checked={draft[role].includes(o.key)}
+                      onChange={(e) => edit({
+                        ...draft,
+                        [role]: e.target.checked ? [...draft[role], o.key] : draft[role].filter((x) => x !== o.key),
+                      })}
+                    />
+                    {o.name || meter}
+                  </label>
+                ))}
+              </div>
+            );
+          })}
+          {stored.leading && moved && (
+            <button
+              type="button"
+              className="sp-primary"
+              disabled={!draft.solar.length || !draft.ev.length}
+              onClick={() => submit(draft, true)}
+            >
+              {tr("Keuze opslaan", "Save choice")}
+            </button>
+          )}
+          {stored.leading || data.broken ? (
+            <button
+              type="button"
+              onClick={() => submit(
+                { leading: false, solar: ["meter"], ev: ["meter"] },
+                !data.chosen || !same(stored.solar, ["meter"]) || !same(stored.ev, ["meter"]),
+              )}
+            >
+              {tr("Terug naar de oude rekenwijze", "Back to the old calculation")}
+            </button>
+          ) : (
+            <button type="button" className="sp-primary" onClick={() => submit({ ...stored, leading: true }, false)}>
+              {tr("Nieuwe rekenwijze gebruiken", "Use the new calculation")}
+            </button>
+          )}
+        </fieldset>
+      )}
+      {data.pending && (
+        <p role="status">
+          {tr("Je keuze geldt na een herstart van EMS.", "Your choice applies after EMS restarts.")}
+        </p>
+      )}
+      {note && <p role="alert">{note}</p>}
+    </section>
+  );
+}
+
+export function DeviceRoles() {
+  const [data, set] = useState<Roles>(),
+    [busy, wait] = useState(false),
+    [note, tell] = useState("");
+  async function load() {
+    try {
+      const r = await apiFetch("/api/roles");
+      if (r.ok) set(await r.json());
+    } catch {
+      // The list of devices above already says when EMS cannot be reached.
+    }
+  }
+  useEffect(() => void load(), []);
+  if (!data?.available || !data.evidence) return null;
+  return (
+    <RolesView
+      data={data}
+      busy={busy}
+      note={note}
+      save={async (choice) => {
+        wait(true);
+        tell("");
+        try {
+          const r = await apiFetch("/api/settings/roles", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(choice),
+          });
+          if (!r.ok) tell(tr("Niet opgeslagen. Probeer opnieuw.", "Not saved. Try again."));
+          await load();
+        } catch {
+          tell(tr("Geen verbinding met EMS.", "Unable to reach EMS."));
+        } finally {
+          wait(false);
+        }
+      }}
+    />
+  );
+}

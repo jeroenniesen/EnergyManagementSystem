@@ -1,0 +1,104 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "./test";
+
+test.beforeEach(async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", {
+    data: { username: "e2e-admin", password: "e2e-password-1234" },
+  });
+  const { token } = await login.json();
+  await page.context().setExtraHTTPHeaders({});
+  await page.addInitScript((t) => localStorage.setItem("ems.token", t), token);
+});
+
+const w = (nl: string, en = nl) => ({ nl, en });
+const entity = (key: string, nl: string, value: number | null, unit = "W", extra = false, text: unknown = null) => ({
+  key, name: w(nl), unit, extra, value, text, estimated: false,
+  state: value == null && !text ? "missing" : "fresh", at: "2027-01-01T12:00:00Z",
+});
+const device = (id: string, kind: string, name: string, entities: unknown[], more = {}) => ({
+  id, kind, name: w(name), brand: "HomeWizard", model: "", room: "", state: "fresh",
+  entities, parts: [], settings: [], actions: [], ...more,
+});
+const overview = {
+  demo: false, editable: true, appliances_pending: false,
+  devices: [
+    device("grid", "grid", "Netmeter (P1)", [entity("power", "Vermogen", -420), entity("voltage_l1", "Spanning fase 1", 231, "V", true)]),
+    device("solar", "solar", "Zonnepanelen", [entity("power", "Vermogen", null)], { state: "missing" }),
+    device("plug-a", "plug", "Droger op zolder met een lange naam", [entity("power", "Vermogen", 85), entity("switch", "Schakelaar", null, "", true, w("Aan", "On"))], {
+      brand: "Shelly", plug: "a", purpose: "appliance", switching: true,
+      settings: [{ key: "power_on_state", name: w("Na stroomuitval"), value: "restore", allowed: true,
+        options: [{ key: "restore", name: w("Laatste stand") }, { key: "off", name: w("Uit") }] }],
+      actions: [{ key: "turn_off", name: w("Zet uit"), confirm: true, allowed: true }],
+    }),
+  ],
+};
+const roles = {
+  available: true, editable: true, leading: false, pending: false,
+  chosen: { leading: false, solar: ["meter"], ev: ["meter"] },
+  evidence: { since: "2027-01-01T12:00:00Z", hours: 5, min_days: 7, min_hours: 160, last_difference: null,
+    checks: { days: false, hours: false, outage: false, restart: true }, passed: false },
+};
+
+for (const [width, scheme] of [[390, "light"], [1440, "dark"]] as const) {
+  test(`all devices are readable at ${width} in ${scheme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.route("**/api/devices", (r) => r.fulfill({ json: overview }));
+    await page.route("**/api/roles", (r) => r.fulfill({ json: roles }));
+    const sent: unknown[] = [];
+    await page.route("**/api/settings/plugs/command", (r) => {
+      sent.push(r.request().postDataJSON());
+      return r.fulfill({ json: { ok: true } });
+    });
+    await page.goto("/#manage/settings/devices");
+    const list = page.getByTestId("all-devices");
+    await expect(list.getByText("Teruglevering 420 W")).toBeVisible();
+    await expect(list.locator('[data-device="solar"]')).toContainText("Geen meting");
+    await expect(page.getByTestId("device-roles")).toContainText("7 dagen meelopen");
+    await list.locator('[data-device="plug-a"]').click();
+    await list.getByText("Meer gegevens").click();
+    page.once("dialog", (d) => d.dismiss());
+    await list.getByRole("button", { name: "Zet uit" }).click();
+    expect(sent).toEqual([]);
+    page.once("dialog", (d) => d.accept());
+    await list.getByRole("button", { name: "Zet uit" }).click();
+    await expect.poll(() => sent).toEqual([{ id: "a", action: "turn_off", confirm: true }]);
+    await expect(list.getByRole("button", { name: "Zet uit" })).toBeEnabled();
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(wide).toBeLessThanOrEqual(0);
+    const found = await new AxeBuilder({ page }).include('[data-testid="all-devices"]')
+      .include('[data-testid="device-roles"]').withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(found.violations).toEqual([]);
+    if (process.env.EMS_SHOTS) await page.screenshot({ path: `${process.env.EMS_SHOTS}/devices-${width}.png`, fullPage: true });
+  });
+}
+
+test("a Shelly plug asks for its password and can be replaced", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const sent: Record<string, unknown>[] = [];
+  const plug = { id: "a", name: "Droger", kind: "dryer", room: "", parent: "", platform: "shelly", purpose: "appliance",
+    switching: false, value: 85, watts: 85, cost: null, estimated: false, partial: false, offline: false, series: [] };
+  await page.route("**/api/plugs?*", (r) => r.fulfill({ json: { editable: true, devices: [plug], others: [], house: 500,
+    other: 415, conflict: false, parents: [], kinds: [{ id: "other", nl: "Anders", en: "Other" }] } }));
+  await page.route("**/api/settings/plugs", (r) => {
+    const body = r.request().postDataJSON();
+    sent.push(body);
+    if (body.action === "discover")
+      return r.fulfill({ json: { options: [{ id: "x", name: "Plug S", watts: null, kwh: null, used: false, usable: true, locked: true, linked: "" }] } });
+    if (body.action === "check")
+      return r.fulfill({ json: body.password ? { watts: 90, kwh: 12 } : { password: true } });
+    return r.fulfill({ json: { id: "a" } });
+  });
+  await page.goto("/#manage/settings/house");
+  await page.getByRole("button", { name: /Apparaten · 1/ }).click();
+  await page.getByRole("button", { name: /Droger/ }).click();
+  await page.getByRole("button", { name: "Apparaat beheren" }).click();
+  await page.getByRole("button", { name: "Opnieuw koppelen of vervangen" }).click();
+  await page.getByRole("button", { name: /^Shelly/ }).click();
+  await page.getByRole("button", { name: /Plug S/ }).click();
+  await page.getByLabel("Wachtwoord uit de Shelly-app").fill("geheim");
+  await page.getByRole("button", { name: "Verbinden" }).click();
+  await page.getByRole("button", { name: "Koppelen en geschiedenis houden" }).click();
+  await expect.poll(() => sent.at(-1)).toMatchObject({ action: "relink", id: "x", target: "a" });
+  expect(sent.at(-1)).not.toHaveProperty("password");
+});

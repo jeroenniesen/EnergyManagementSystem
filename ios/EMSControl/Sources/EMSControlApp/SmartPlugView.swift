@@ -2,7 +2,7 @@ import SwiftUI
 import EMSControlCore
 
 private let plugUpdated = Notification.Name("EMSPlugUpdated")
-private let platforms = ["homewizard": "HomeWizard", "matter": "Matter", "ha": "Home Assistant"]
+private let platforms = ["homewizard": "HomeWizard", "shelly": "Shelly", "matter": "Matter", "ha": "Home Assistant"]
 
 private func measuredPlug(_ number: Double?, live: Bool) -> String {
     guard let number else { return "—" }
@@ -52,7 +52,7 @@ struct PlugSection: View {
                 }
                 if adding {
                     if report.editable { addButton }
-                } else if !compact || !report.devices.isEmpty {
+                } else if !compact || !report.devices.isEmpty || !others(report).isEmpty {
                     if compact {
                         DisclosureGroup(isExpanded: $expanded) {
                             breakdown(report)
@@ -126,7 +126,25 @@ struct PlugSection: View {
                 wizard = true
             }
         }
+        if data.editable {
+            ForEach(others(data)) { device in
+                Button { editing = device; wizard = true } label: {
+                    VStack(alignment: .leading) {
+                        Text(device.name)
+                        Text(device.purpose == "car"
+                             ? goalText("Auto · telt niet mee als apparaat", "Car · not counted as an appliance")
+                             : goalText("Zonnepanelen · telt niet mee als apparaat",
+                                        "Solar panels · not counted as an appliance"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.frame(minHeight: 44)
+                }
+            }
+        }
         if data.editable && !compact { addButton }
+    }
+
+    private func others(_ data: PlugReport) -> [PlugReport.Device] {
+        (data.others ?? []).filter { $0.archived != true }
     }
 }
 
@@ -186,7 +204,7 @@ private struct PlugBreakdown: View {
                 Circle().fill(color).frame(width: 10, height: 10)
                 VStack(alignment: .leading) {
                     Text(device.name).fontWeight(.medium)
-                    let status = device.credential_error == true ? goalText("Toegang ontbreekt","Access unavailable") : (device.offline ? "Offline" : "")
+                    let status = device.archived == true ? goalText("Verwijderd","Removed") : device.credentialError == true ? goalText("Toegang ontbreekt","Access unavailable") : (device.offline ? "Offline" : "")
                     let meta = [device.room, status,
                                 device.partial ? goalText("Onvolledig","Partial") : ""]
                     Text(meta.filter{ !$0.isEmpty }.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
@@ -216,7 +234,7 @@ private struct PlugBreakdown: View {
                     Text(goalText("Tariefwaarde","At import prices") + " ≈ " + cost.formatted(.currency(code:"EUR")))
                 }
                 if device.estimated { Text(goalText("Geschat uit vermogen of verdeeld over een meetgat.","Estimated from power readings or spread over a measurement gap.")) }
-                if data.editable {
+                if data.editable && device.archived != true {
                     Button(goalText("Apparaat beheren","Manage appliance")) { edit(device) }
                 }
             }.font(.subheadline).padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
@@ -238,7 +256,11 @@ private struct PlugWizard: View {
     @State private var error = ""
     @State private var remove = false
     @State private var distinct = false
-    private var mixed: Bool { editing == nil && report.devices.contains { $0.platform != draft.platform } }
+    private var mixed: Bool { editing == nil && (report.devices + (report.others ?? [])).contains { $0.platform != draft.platform } }
+    /// This EMS knows Shelly, purposes, switching and replacing.
+    private var extended: Bool { report.others != nil }
+    private var replacing: Bool { draft.target != nil }
+    @State private var password = ""
     @State private var group = 0
 
     init(client: APIClient, report: PlugReport, editing: PlugReport.Device?, saved: @escaping (String) -> Void) {
@@ -278,9 +300,9 @@ private struct PlugWizard: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(goalText("Annuleer","Cancel")) { dismiss() }.disabled(busy)
                 }
-                if step > 0 && editing == nil {
+                if step > 0 && (editing == nil || replacing) {
                     ToolbarItem(placement: .primaryAction) {
-                        Button(goalText("Terug","Back")) { error = ""; step -= 1 }.disabled(busy)
+                        Button(goalText("Terug","Back")) { error = ""; password = ""; step -= 1 }.disabled(busy)
                     }
                 }
             }
@@ -289,7 +311,7 @@ private struct PlugWizard: View {
 
     private var sources: some View {
         Section {
-            ForEach(["homewizard","matter","ha"], id: \.self) { platform in
+            ForEach((extended ? ["shelly"] : []) + ["homewizard","matter","ha"], id: \.self) { platform in
                 Button {
                     draft.platform = platform
                     send("discover")
@@ -301,12 +323,13 @@ private struct PlugWizard: View {
                 }
             }
         } header: { Text(goalText("Hoe wil je verbinden?","How do you want to connect?")) }
-          footer: { Text(goalText("EMS meet alleen. Kies één bron per stekker.",
-                                  "EMS only measures. Choose one source per plug.")) }
+          footer: { Text(goalText("EMS schakelt nooit zelf. Kies één bron per stekker.",
+                                  "EMS never switches by itself. Choose one source per plug.")) }
     }
 
     private func hint(_ platform: String) -> String {
         switch platform {
+        case "shelly": goalText("Gen2 en nieuwer, zoals de Plug S Gen3","Gen2 and newer, such as the Plug S Gen3")
         case "matter": goalText("Aqara via lokale Matter Server","Aqara via local Matter Server")
         case "ha": goalText("Kies één bestaande sensor per stekker","Choose one existing sensor per plug")
         default: goalText("Energy Socket op je thuisnetwerk","Energy Socket on your network")
@@ -325,13 +348,14 @@ private struct PlugWizard: View {
                         Text(device.name)
                         Text(status(device)).font(.footnote).foregroundStyle(.secondary)
                     }
-                }.disabled(device.used || !device.usable)
+                }.disabled(!device.usable || (replacing && device.linked == draft.target ? false : device.used))
             }
             Button(goalText("Opnieuw zoeken","Search again")) { send("discover") }
         }
     }
 
     private func status(_ option: PlugReply.Option) -> String {
+        if replacing && option.linked == draft.target { return goalText("Deze stekker","This plug") }
         if option.used { return goalText("Al gekoppeld","Already paired") }
         if !option.usable { return goalText("Geen energiemeting","No energy readings") }
         if let watts = option.watts { return measuredPlug(watts,live:true) }
@@ -341,7 +365,11 @@ private struct PlugWizard: View {
 
     private var check: some View {
         Section(devices.first { $0.id == draft.id }?.name ?? "Smart plug") {
-            if reading?.confirm == true {
+            if reading?.password == true {
+                SecureField(goalText("Wachtwoord uit de Shelly-app","Password from the Shelly app"), text: $password)
+                    .textContentType(.oneTimeCode)
+                Button(goalText("Verbinden","Connect")) { send("check") }.disabled(password.isEmpty)
+            } else if reading?.confirm == true {
                 Text(goalText("Druk op de knop van de Energy Socket en controleer binnen 30 seconden opnieuw.",
                               "Press the Energy Socket button, then check again within 30 seconds."))
                 Button(goalText("Bevestiging controleren","Check approval")) { send("check") }
@@ -352,7 +380,11 @@ private struct PlugWizard: View {
                 } else {
                     Text(goalText("kWh wordt geschat uit vermogen.","kWh will be estimated from power."))
                 }
-                Button(goalText("Kies het apparaat","Choose appliance")) { step = 3 }
+                if replacing {
+                    Button(goalText("Koppelen en geschiedenis houden","Link and keep history")) { send("relink") }
+                } else {
+                    Button(goalText("Kies het apparaat","Choose appliance")) { step = 3 }
+                }
             }
         }
     }
@@ -387,6 +419,16 @@ private struct PlugWizard: View {
                     ForEach(report.parents) { Text($0.name).tag($0.id) }
                 }
             }
+            if extended {
+                Picker(goalText("Wat meet deze stekker?","What does this plug measure?"),
+                       selection: Binding(get: { draft.purpose ?? "appliance" }, set: { draft.purpose = $0 })) {
+                    Text(goalText("Een apparaat","An appliance")).tag("appliance")
+                    Text(goalText("Het laden van de auto","Charging the car")).tag("car")
+                    Text(goalText("Zonnepanelen","Solar panels")).tag("solar")
+                }
+                Toggle(goalText("In EMS aan en uit kunnen zetten","Allow switching on and off in EMS"),
+                       isOn: Binding(get: { draft.switching ?? false }, set: { draft.switching = $0 }))
+            }
             if mixed {
                 Toggle(goalText("Deze stekker is niet al via een ander platform gekoppeld.",
                                 "This plug isn't linked through another platform."), isOn: $distinct)
@@ -394,31 +436,47 @@ private struct PlugWizard: View {
             Button(goalText("Opslaan","Save")) { send(editing == nil ? "save" : "edit") }
                 .disabled(draft.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ||
                           draft.name.count > 40 || draft.room.count > 40 || (mixed && !distinct))
-            if editing != nil {
+            if let editing {
+                if extended {
+                    Button(goalText("Opnieuw koppelen of vervangen","Link again or replace")) {
+                        draft.target = editing.id
+                        step = 0
+                    }
+                }
                 Button(goalText("Verwijderen","Remove"),role:.destructive) { remove = true }
-                    .confirmationDialog(goalText("Stekker en meetgeschiedenis verwijderen?",
-                                                 "Remove plug and measurement history?"),isPresented:$remove,titleVisibility:.visible) {
-                        Button(goalText("Verwijderen","Remove"), role:.destructive) { send("remove") }
+                    .confirmationDialog(goalText("Wat doen we met de meetgeschiedenis?",
+                                                 "What about the measurement history?"),isPresented:$remove,titleVisibility:.visible) {
+                        if extended {
+                            Button(goalText("Stekker weg, geschiedenis houden","Remove plug, keep history")) {
+                                send("remove", keepingHistory: true)
+                            }
+                        }
+                        Button(goalText("Alles verwijderen","Remove everything"), role:.destructive) { send("remove") }
                     }
             }
         } footer: {
-            Text(goalText("De meting telt één keer mee in het huisverbruik.",
-                          "This reading counts once in home use."))
+            Text(goalText("De meting telt één keer mee. Auto en zonnepanelen tellen niet als apparaat.",
+                          "This reading counts once. A car or solar panels do not count as an appliance."))
         }
     }
 
-    private func send(_ action: String) {
+    private func send(_ action: String, keepingHistory: Bool = false) {
         guard !busy else { return }
         busy = true
         error = ""
         draft.action = action
+        draft.password = action == "check" && !password.isEmpty ? password : nil
+        draft.keep_history = keepingHistory ? true : nil
         Task {
             defer { busy = false }
             do {
                 let result = try await client.updatePlug(draft)
                 switch action {
                 case "discover": distinct = false; devices = result.options ?? []; step = 1
-                case "check": reading = result; step = 2
+                case "check":
+                    reading = result
+                    if result.password != true { password = "" }
+                    step = 2
                 default: saved(action); dismiss()
                 }
             } catch APIClientError.httpStatus(409) {

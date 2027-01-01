@@ -386,6 +386,9 @@ struct SettingsView: View {
             installationRow(.charger, split: false)
             installationRow(.solar, split: false)
             layoutLink
+            NavigationLink { DeviceOverviewView() } label: {
+                Label(goalText("Alle apparaten","All devices"), systemImage: "list.bullet.rectangle")
+            }.accessibilityIdentifier("settings.devices")
         } footer: {
             Text(goalText("Voeg hier een meter of apparaat toe en beheer de koppeling met Peblar.",
                           "Add meters or devices and manage the Peblar connection under Layout and devices."))
