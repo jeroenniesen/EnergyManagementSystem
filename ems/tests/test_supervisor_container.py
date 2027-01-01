@@ -302,3 +302,141 @@ def test_standalone_host_manager_without_docker(tmp_path):
         manager.wait(timeout=5)
     assert manager.returncode == 0
     assert container.status(home)["last_event"] == "detached"
+
+
+@pytest.fixture
+def update_site(pilot, monkeypatch):
+    from ems.supervisor import updates
+    from ems.supervisor.releases import Release
+
+    home, engine, db, manager = pilot
+    target = Release(2, "1.0.0", "arm64", IMAGE, "sha256:" + "b" * 64, "sha256:" + "c" * 64, 1)
+    monkeypatch.setattr(updates, "fetch", lambda *a, **kw: target)
+    container.command(home, "start")
+    assert manager.tick(db) == "starting"
+    assert manager.tick(db) == "healthy"
+    updater = updates.Updater(home)
+
+    def refresh():
+        updater.check(db, manager.adapter, True)
+        updater.job.result(timeout=3)
+        return updater.check(db, manager.adapter, True)
+
+    refresh()
+    yield updater, target, manager.adapter, db, refresh
+    updater.pool.shutdown()
+
+
+def test_explicit_version_and_cancellation_during_fetch(update_site):
+    from ems.supervisor import updates
+
+    updater, target, old, db, refresh = update_site
+    with pytest.raises(Blocked):
+        updates.request(db, "schedule", 3)
+    updates.request(db, "schedule", 2)
+    updater.check(db, old, True)
+    updates.request(db, "cancel")
+    updater.job.result(timeout=3)
+    updater.check(db, old, True)
+    assert updates.public(db)["result"] == "cancelled"
+    assert old.engine.stops == 0
+
+
+def test_preflight_veto_and_window(update_site, monkeypatch):
+    from ems.supervisor import updates
+
+    updater, target, old, db, refresh = update_site
+    monkeypatch.setattr(updates.switch, "drain", lambda *_: False)
+    updates.request(db, "schedule", 2)
+    refresh()
+    refresh()
+    assert updates.public(db)["result"] == "busy"
+    db.execute("UPDATE updates SET planned=unixepoch()-1801")
+    updater.check(db, old, True)
+    assert updates.public(db)["result"] == "window_expired"
+    assert old.engine.stops == 0
+
+
+def test_never_change_an_approved_target(update_site, monkeypatch):
+    from dataclasses import replace
+
+    from ems.supervisor import updates
+
+    updater, target, old, db, refresh = update_site
+    updates.request(db, "schedule", 2)
+    refresh()
+    monkeypatch.setattr(updates, "fetch", lambda *a, **kw: replace(target, sequence=3))
+    refresh()
+    assert updates.public(db)["result"] == "release_changed"
+    assert updates.public(db)["sequence"] == 3
+    assert old.engine.stops == 0
+
+
+def test_lost_worker_before_commit_returns_to_original(update_site, monkeypatch):
+    from ems.supervisor import updates
+
+    updater, target, old, db, refresh = update_site
+    updates.request(db, "schedule", 2)
+    refresh()
+    monkeypatch.setattr(updates.switch, "drain", lambda *_: True)
+    assert refresh() == "update_draining"
+    with pytest.raises(Blocked):
+        updates.request(db, "cancel")
+    db.execute("UPDATE updates SET phase='trial'")
+    db.commit()
+    monkeypatch.setattr(updates.switch, "finish_trial", lambda *_: "missing")
+    assert updater.check(db, old, False) == "rolling_back"
+    assert updater.check(db, old, False) is None
+    assert updates.state(db)["phase"] == "returning"
+    updater.observed(db, "healthy")
+    assert updates.public(db)["result"] == "rolled_back"
+    assert old.install.image == IMAGE
+    with pytest.raises(Blocked):
+        updates.request(db, "schedule", 2)
+
+
+def test_post_commit_never_goes_back_on_start_failure(update_site):
+    from ems.supervisor import updates
+
+    updater, target, old, db, refresh = update_site
+    db.execute("UPDATE updates SET phase='committed',current_key=?,previous='{}'", ("b" * 32,))
+    db.execute("UPDATE active SET build=?", (target.image,))
+    db.commit()
+    updater.observed(db, "start_limit")
+    assert updates.public(db)["result"] == "recovery_required"
+    assert updates.active(db, old).install.image == target.image
+
+
+def test_verification_failure_never_stops_core(update_site, monkeypatch):
+    from ems.supervisor import updates
+
+    updater, target, old, db, refresh = update_site
+    updates.request(db, "schedule", target.sequence)
+    refresh()
+
+    def reject(*args, **kwargs):
+        raise RuntimeError("sensitive provider details")
+
+    monkeypatch.setattr(updates, "fetch", reject)
+    updater.check(db, old, True)
+    with pytest.raises(RuntimeError):
+        updater.job.result(timeout=3)
+    updater.check(db, old, True)
+    assert updates.public(db)["result"] == "verification_failed"
+    assert updates.public(db)["sequence"] is None
+    assert old.engine.stops == 0
+    assert updates.state(db)["phase"] == "staged"
+
+
+def test_reused_sequence_after_error_cannot_change_release(update_site, monkeypatch):
+    from dataclasses import replace
+
+    from ems.supervisor import updates
+
+    updater, target, old, db, refresh = update_site
+    updates.failed_check(db, "verification_failed")
+    updates.request(db, "check")
+    monkeypatch.setattr(updates, "fetch", lambda *a, **kw: replace(target, version="1.0.1"))
+    refresh()
+    assert updates.public(db)["result"] == "outdated_metadata"
+    assert updates.public(db)["available"] is None

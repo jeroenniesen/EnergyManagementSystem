@@ -2310,11 +2310,19 @@ def create_app(
                 _log.exception("remote access did not start (local control is unaffected)")
         plug_task = await plugs.start()
         shadow_task = asyncio.create_task(_household_loop(stop)) if store is not None else None
+        from ems.runtime.maintenance import listen
+        maintenance = await listen(
+            control, _app.state, str(store.db_path) if store else "",
+            locked=bool(store and dry_run and config_dry_run),
+        )
         try:
             if channel := getattr(_app.state, "supervisor", None):
                 channel.started(_app.state.boot_id)
             yield
         finally:
+            if maintenance:
+                maintenance.close()
+                await maintenance.wait_closed()
             stop.set()
             if plug_task is not None:
                 plug_task.cancel()

@@ -47,7 +47,8 @@ git checkout "$(git tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 1)"  
 ### Isolated deployment pilots
 
 See [managed containers](docs/managed-container.md) for the watch-only Mac and Linux
-pilot and [EMS Supervisor](docs/supervisor.md) for the opt-in native macOS handover.
+pilot, [signed updates](docs/container-updates.md) for version selection and rollback,
+and [EMS Supervisor](docs/supervisor.md) for the opt-in native macOS handover.
 Existing installations stay on their current launcher. A native pilot must return to
 the original launcher before an in-place upgrade.
 

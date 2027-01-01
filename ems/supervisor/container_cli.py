@@ -5,10 +5,14 @@ import json
 import os
 import sqlite3
 import sys
+from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
-from .container import command, prepare, serve, status
+from . import releases, updates
+from .container import command, database, prepare, serve, status
 from .docker import Blocked, Engine, Offline
+from .protocol import lock
 
 
 def socket_path() -> Path:
@@ -26,6 +30,15 @@ def main(argv: list[str]) -> None:
     enroll.add_argument("--profile", choices=["isolated", "local"], default="isolated")
     for action in ("run", "status", "start", "restart", "stop", "retry", "recreate"):
         actions.add_parser(action)
+    trust = actions.add_parser("trust")
+    trust.add_argument("--root", type=Path, required=True)
+    trust.add_argument("--repository", required=True)
+    trust.add_argument("--python", type=Path, required=True)
+    actions.add_parser("check")
+    actions.add_parser("cancel")
+    schedule = actions.add_parser("schedule")
+    schedule.add_argument("--sequence", required=True, type=int)
+    schedule.add_argument("--at", type=datetime.fromisoformat, help="Local ISO date and time")
     args = cli.parse_args(argv)
     if os.getuid() == 0 or sys.platform not in ("darwin", "linux"):
         cli.error("Use a non-root macOS or Linux service account")
@@ -41,6 +54,24 @@ def main(argv: list[str]) -> None:
         elif args.action == "run":
             serve(home)
             return
+        elif args.action == "trust":
+            fd = lock(home / "supervisor.lock")
+            try:
+                with closing(database(home)) as db:
+                    updates.initialize(db)
+                releases.enroll(
+                    home, args.repository, args.root, Path("tools/updates/verify.py"), args.python
+                )
+            finally:
+                os.close(fd)
+        elif args.action in ("schedule", "cancel", "check"):
+            if not (home / "updates").is_dir():
+                raise Blocked("trust_required")
+            with closing(database(home)) as db:
+                at = getattr(args, "at", None)
+                updates.request(
+                    db, args.action, getattr(args, "sequence", 0), int(at.timestamp()) if at else 0
+                )
         elif args.action != "status":
             command(home, args.action)
         print(json.dumps(status(home)))

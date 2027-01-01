@@ -3,7 +3,7 @@
 The Mac reference setup and future Linux appliance use the same Dockerfile and
 host-side Python Supervisor. This pilot creates a **new watch-only installation**.
 The [native Mac pilot](supervisor.md) remains available. Leave an existing production
-controller and its data alone. There is no migration or automatic update in this phase.
+controller and its data alone. For a fresh lab installation, see the [signed update pilot](container-updates.md).
 
 ## Run the disposable tests
 
@@ -114,6 +114,5 @@ separate boot qualification, including a working engine and user service at boot
 
 Only the host manager talks to the privileged Docker socket. Core has no socket,
 host bind mounts, Linux capabilities or registry credentials. The local operator
-and Docker daemon are trusted. Image signing, rollback of database migrations,
-native data import, hardware discovery, physical power-loss tests and unattended
-software delivery remain outside this pilot.
+and Docker daemon are trusted. Native data import, hardware discovery, physical power-loss tests and unattended
+installation remain outside this pilot.

@@ -12,6 +12,7 @@ from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
+from . import updates
 from .docker import ID, Blocked, Docker, Engine, Installation, Offline
 from .launcher import service_file
 from .mac import build_zip, replace
@@ -25,7 +26,11 @@ def database(home: Path) -> sqlite3.Connection:
 
 def runtime(home: Path) -> Docker:
     meta = json.loads((home / "installation.json").read_bytes())
-    return Docker(Engine(Path(meta["socket"])), Installation(**meta["installation"]))
+    adapter = Docker(Engine(Path(meta["socket"])), Installation(**meta["installation"]))
+    if (home / "state.sqlite").exists():
+        with closing(database(home)) as db:
+            return updates.active(db, adapter)
+    return adapter
 
 
 def prepare(home: Path, engine: Engine, image: str, profile: str) -> Docker:
@@ -45,6 +50,7 @@ def prepare(home: Path, engine: Engine, image: str, profile: str) -> Docker:
             desired TEXT NOT NULL, cid TEXT, observed INTEGER, revision INTEGER NOT NULL,
             termination TEXT, sent INTEGER, ready_boot TEXT)""")
         db.execute("INSERT INTO controller VALUES ('stopped', NULL, NULL, 0, NULL, NULL, NULL)")
+        updates.initialize(db)
         record(db, "provisioning", slot="container")
         adapter.provision()
         recreate(db, adapter)
@@ -70,6 +76,10 @@ def recreate(db: sqlite3.Connection, adapter: Docker) -> None:
 
 
 def command(home: Path, action: str) -> None:
+    if (home / "updates").exists():
+        with closing(database(home)) as db:
+            if updates.state(db)["phase"] in ("draining", "trial", "rollback"):
+                raise Blocked("maintenance_in_progress")
     if action == "recreate":
         fd = lock(home / "supervisor.lock")
         try:
@@ -82,6 +92,13 @@ def command(home: Path, action: str) -> None:
         action
     ]
     with closing(database(home)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if (home / "updates").exists() and updates.state(db)["phase"] in (
+            "draining",
+            "trial",
+            "rollback",
+        ):
+            raise Blocked("maintenance_in_progress")
         db.execute("UPDATE controller SET desired=?, revision=revision+1", (desired,))
         # A timed-out signal may never have reached the engine. Only an explicit
         # operator request may re-arm it after the grace period.
@@ -94,6 +111,7 @@ def command(home: Path, action: str) -> None:
 def status(home: Path) -> dict:
     i = runtime(home).install
     with closing(database(home)) as db:
+        update_status = updates.public(db) if (home / "updates").exists() else None
         desired, observed = db.execute("SELECT desired, observed FROM controller").fetchone()
     return dict(
         read_status(home),
@@ -103,20 +121,29 @@ def status(home: Path) -> dict:
         profile=i.profile,
         desired=desired,
         last_check_unix=observed,
+        updates=update_status,
     )
 
 
 class Manager(Supervisor):
-    def __init__(self, adapter: Docker):
+    def __init__(self, adapter: Docker, home: Path | None = None):
         super().__init__()
         self.adapter = adapter
+        self.updater = updates.Updater(home) if home and (home / "updates").exists() else None
         self.boot = ""
         self.healthy_since: float | None = None
         self.next_lease = 0.0
 
     def tick(self, db: sqlite3.Connection) -> str:
         try:
-            phase = self.reconcile(db)
+            update = self.updater
+            if update and updates.state(db)["phase"] in updates.BUSY:
+                phase = update.check(db, self.adapter, False) or self.reconcile(db)
+                update.observed(db, phase)
+            else:
+                phase = self.reconcile(db)
+                if update:
+                    phase = update.check(db, self.adapter, phase == "healthy") or phase
         except Offline:
             phase = "engine_offline"
         except Blocked as error:
@@ -228,7 +255,7 @@ class Manager(Supervisor):
 def serve(home: Path) -> None:
     fd = lock(home / "supervisor.lock")
     try:
-        manager = Manager(runtime(home))
+        manager = Manager(runtime(home), home)
         signal.signal(signal.SIGINT, manager.request_stop)
         signal.signal(signal.SIGTERM, manager.request_stop)
         with closing(database(home)) as db:

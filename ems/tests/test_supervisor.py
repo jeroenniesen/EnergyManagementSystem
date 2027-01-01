@@ -231,3 +231,70 @@ def test_staging_excludes_runtime_data_but_not_modules(site, tmp_path):
     assert original_id(staged) == original_id(site.root)
     assert (staged / "ems/presets/data/secrets.py").is_file()
     assert not (staged / "ems/data").exists()
+
+
+def test_upgrade_clones_wal_settings_and_matching_secrets(site, tmp_path):
+    from ems.runtime.update_trial import clone
+
+    copy = tmp_path / "candidate"
+    copy.mkdir()
+    with closing(sqlite3.connect(site.database)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("UPDATE settings SET value='13' WHERE key='ev.circuit_a'")
+        db.commit()
+        clone(site.database.parent, copy, site.root / "config.yaml")
+    with closing(sqlite3.connect(copy / "ems.sqlite")) as db:
+        assert db.execute("SELECT value FROM settings WHERE key='ev.circuit_a'").fetchone() == (
+            "13",
+        )
+    assert (copy / "secrets/settings.key").is_file()
+    assert not (site.database.parent / ".verified.sqlite").exists()
+
+
+@pytest.mark.parametrize("defect", ["key", "restore", "link"])
+def test_upgrade_refuses_damaged_or_pending_state(site, tmp_path, defect):
+    from ems.runtime.update_trial import clone
+
+    source = site.database.parent
+    if defect == "key":
+        (source / "secrets/settings.key").unlink()
+    if defect == "restore":
+        (source / "ems.sqlite.restore").touch()
+    if defect == "link":
+        (source / "link").symlink_to(tmp_path)
+    dest = tmp_path / "candidate"
+    dest.mkdir()
+    with pytest.raises(RuntimeError):
+        clone(source, dest, site.root / "config.yaml")
+
+
+def test_maintenance_listener_is_watch_only_and_respects_veto(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from ems.runtime import maintenance
+
+    async def verify():
+        server = AsyncMock()
+        monkeypatch.setattr(maintenance.asyncio, "start_unix_server", server)
+        monkeypatch.setenv("EMS_CONTAINER_MANAGED", "1")
+        control = Mock()
+        state = SimpleNamespace(_restart_requested=False)
+        db_path = str(tmp_path / "db")
+        assert await maintenance.listen(control, state, db_path, locked=False) is None
+        server.assert_not_awaited()
+        await maintenance.listen(control, state, db_path, locked=True)
+        request = server.await_args.args[0]
+        reader = AsyncMock()
+        reader.readline.return_value = b"drain-v1\n"
+        writer = Mock()
+        control.idle_for_restart.return_value = (False, "outstanding_write")
+        await request(reader, writer)
+        control.idle_for_restart.return_value = (True, "idle")
+        Path(db_path + ".restore").touch()
+        await request(reader, writer)
+        control.mark_draining.assert_not_called()
+        writer.write.assert_not_called()
+        assert not state._restart_requested
+
+    asyncio.run(verify())
