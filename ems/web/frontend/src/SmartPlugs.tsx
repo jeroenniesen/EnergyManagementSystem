@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { Icon } from "./icons";
+import { pollVisible } from "./pollVisible";
 import "./smartPlugs.css";
 
 type Period = "now" | "day" | "week" | "month" | "year";
@@ -115,14 +116,13 @@ function useData(period: Period, anchor?: string) {
         }
       }
     }
-    void load();
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
-    }, 60000);
+    const stop = pollVisible(load, 60_000, {
+      now: document.visibilityState !== "hidden",
+    });
     window.addEventListener(changed, update);
     return () => {
       active = false;
-      clearInterval(timer);
+      stop();
       window.removeEventListener(changed, update);
     };
   }, [period, revision, anchor]);
