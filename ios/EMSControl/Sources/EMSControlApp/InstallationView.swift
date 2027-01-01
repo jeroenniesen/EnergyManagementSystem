@@ -15,11 +15,12 @@ extension InstallationPage {
     var title: LocalizedStringKey {
         switch self {
         case .overview: "Installation status"
-        case .battery: "Battery strategy"
+        case .battery: LocalizedStringKey(goalText("Thuisaccu","Home battery"))
         case .contract: "Energy contract"
         case .car: "Car and charging"
         case .diagnostics: "Diagnostics"
-        case .meters: "Energy meters"
+        case .meters: LocalizedStringKey(goalText("Netaansluiting en laadgroep", "Grid connection and charger circuit"))
+        case .charger: LocalizedStringKey(goalText("Laadpaal","Charger"))
         case .solar: "Solar & location"
         case .notifications: "Notifications"
         }
@@ -33,6 +34,7 @@ extension InstallationPage {
         case .car: "car"
         case .diagnostics: "stethoscope"
         case .meters: "gauge.with.dots.needle.67percent"
+        case .charger: "ev.charger"
         case .solar: "sun.max"
         case .notifications: "bell"
         }
@@ -166,11 +168,15 @@ final class InstallationSession {
             guard current == store.connectionRevision, revision == current else { return }
             data?.accept(response, for: page)
             messages[page] = requiresRestart ? "Saved. Restart EMS in the web interface to apply this change." : "Settings saved."
-            if page == .car || page == .meters || page == .battery { await store.refresh() }
+            if page == .car || page == .meters || page == .charger || page == .battery { await store.refresh() }
         } catch {
             guard current == store.connectionRevision, revision == current else { return }
             switch error {
             case APIClientError.httpStatus(403): messages[page] = "You do not have permission to change these settings."
+            case APIClientError.httpStatus(409) where page == .meters || page == .charger:
+                messages[page] = LocalizedStringKey(goalText(
+                    "Elders gewijzigd. Sluit de instellingen en open ze opnieuw om de actuele waarden te zien.",
+                    "Changed elsewhere. Close and reopen settings to see the current values."))
             case APIClientError.httpStatus(409): messages[page] = "Check the go-live checklist in EMS before enabling control."
             case APIClientError.httpStatus(422): messages[page] = "Check your values and try again."
             case APIClientError.httpStatus(429):
@@ -317,6 +323,7 @@ struct InstallationView: View {
     let split: Bool
     let navigate: (InstallationPage) -> Void
     @State private var showPrograms = false
+    @State private var confirmGrid = false
     @State private var confirmControl = false
     @State private var editTrip = false
     private var theme: EMSTheme { scheme == .dark ? .dark : .light }
@@ -362,6 +369,8 @@ struct InstallationView: View {
                 case .car, .contract:
                     controls(model)
                     browserSection()
+                case .charger:
+                    controls(model)
                 case .battery, .meters, .solar:
                     if page == .battery, model.selection(.nightlyFull)?.bool != nil,
                        !store.demoSessionActive || BatteryProgramView.sample != nil {
@@ -380,10 +389,11 @@ struct InstallationView: View {
                             }
                         }
                     }
-                    connections(model)
+                    if page != .meters { connections(model) }
                     if !page.primary.isEmpty || (page == .meters && model.selection(.loadBalancing)?.bool != nil) {
                         controls(model)
                     }
+                    if page == .meters { connections(model) }
                 case .notifications: EmptyView()
                 }
             } else if session.failed {
@@ -400,6 +410,10 @@ struct InstallationView: View {
         .background(themeColor(theme.background))
         .tint(themeColor(theme.accent))
         .scrollDismissesKeyboard(.interactively)
+        .confirmationDialog(goalText("Wijziging controleren", "Review change"), isPresented: $confirmGrid, titleVisibility: .visible) {
+            Button("Save changes") { Task { await session.save(page, store: store) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(gridReview) }
         .confirmationDialog("Change battery control?", isPresented: $confirmControl, titleVisibility: .visible) {
             Button("Confirm and save") { Task { await session.save(page, store: store, confirmed: true) } }
             Button("Cancel", role: .cancel) {}
@@ -425,6 +439,28 @@ struct InstallationView: View {
                 }
             }
         }
+    }
+
+    private var gridReview: String {
+        guard let draft = session.data else { return "" }
+        var original = draft
+        original.discard(.meters)
+        var lines: [String] = []
+        func amps(_ n: Double?) -> String {
+            if let n, n > 0 { return n.formatted() + " A" }
+            return goalText("Onbekend","Unknown")
+        }
+        if draft.value(.circuit) != original.value(.circuit) {
+            lines.append(goalText("Laadgroep","Charger circuit") + " · " + amps(original.value(.circuit)) + " → " + amps(draft.value(.circuit)))
+        }
+        if let fuse = draft.selection(.gridFuse)?.string, fuse != original.selection(.gridFuse)?.string {
+            lines.append(homeFuseLabel(original.selection(.gridFuse)?.string ?? "unset") + " → " + homeFuseLabel(fuse))
+        }
+        if draft.selection(.gridFuse)?.string == "custom", let watts = draft.value(.gridLimit),
+           watts != original.value(.gridLimit) || original.selection(.gridFuse)?.string != "custom" {
+            lines.append(goalText("Netlimiet","Grid limit") + " · " + watts.formatted() + " W")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func connections(_ model: InstallationSettings) -> some View {
@@ -520,6 +556,18 @@ struct InstallationView: View {
             contract(model)
         } else if page == .car {
             car(model)
+        } else if page == .charger {
+            Section {
+                editor(.chargerPower, model)
+                if model.configuredLimits?.contains("ev.charger_kw") == false {
+                    Text(goalText("Standaardwaarde voor het laadadvies.", "Default for charging advice.")).font(.footnote)
+                }
+                toggle(.loadBalancing, "Dynamic load balancing at the charger", model)
+                Button(goalText("Netaansluiting en laadgroep","Grid connection and charger circuit")) { navigate(.meters) }
+                    .disabled(session.saving || session.dirty)
+            } footer: {
+                Text("Turn this on only if your charger already adjusts to your home’s power use. EMS uses this for simulations and does not change your charger settings.")
+            }.listRowBackground(themeColor(theme.panel))
         } else if page == .meters {
             Section {
                 if let fuse = model.selection(.gridFuse)?.string {
@@ -534,6 +582,9 @@ struct InstallationView: View {
                     .disabled(!model.editable(.gridFuse) || session.saving)
                     .accessibilityIdentifier("installation.control.grid_fuse")
                     if fuse == "custom" { editor(.gridLimit, model) }
+                    if fuse != "unset", model.configuredLimits?.contains("control.grid_fuse") == false {
+                        Text(goalText("Afgeleid uit de netlimiet", "Derived from the grid limit")).font(.footnote)
+                    }
                     Text(goalText("Controleer de aansluiting in de meterkast. Opslaan wijzigt ook de netlimiet voor de thuisbatterij.",
                                   "Check the connection at the meter. Saving also changes the grid limit for the home battery."))
                         .font(.footnote).foregroundStyle(.secondary)
@@ -544,11 +595,12 @@ struct InstallationView: View {
                                   "Use the dedicated circuit breaker rating per phase. The charger limit may differ. Leave at 0 if unknown."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                toggle(.loadBalancing, "Dynamic load balancing at the charger", model)
+                if let saved = model.numbers[.circuit] {
+                    LabeledContent(goalText("Opgeslagen laadgroep","Saved circuit"),
+                        value: saved > 0 ? saved.formatted() + " A" : goalText("Onbekend","Unknown"))
+                }
             } header: {
                 Text("Home grid connection")
-            } footer: {
-                Text("Turn this on only if your charger already adjusts to your home’s power use. EMS uses this for simulations and does not change your charger settings.")
             }
             .listRowBackground(themeColor(theme.panel))
         } else {
@@ -594,7 +646,8 @@ struct InstallationView: View {
                 if model.dirty(page) {
                     Button("Save changes") {
                         focused = nil
-                        if page == .battery && model.controlChanged { confirmControl = true }
+                        if page == .meters { confirmGrid = true }
+                        else if page == .battery && model.controlChanged { confirmControl = true }
                         else { Task { await session.save(page, store: store) } }
                     }
                     .disabled(changes == nil || session.saving)
@@ -619,7 +672,7 @@ struct InstallationView: View {
         if let value = model.numbers[field] {
             let editable = model.canEdit(field, winter: winter)
             let input = Binding<String>(
-                get: { session.data?.edits[field] ?? value.formatted(.number.grouping(.never).precision(.fractionLength(0...8))) },
+                get: { session.data?.edits[field] ?? (field == .circuit && value == 0 ? "" : value.formatted(.number.grouping(.never).precision(.fractionLength(0...8)))) },
                 set: { text in
                     session.messages[page] = nil
                     session.data?.edit(field, text: text, winter: winter)
@@ -640,9 +693,10 @@ struct InstallationView: View {
                             .accessibilityIdentifier("installation." + field.rawValue)
                     } else {
                         if !size.isAccessibilitySize { Spacer() }
-                        Text(value, format: .number)
+                        if field == .circuit && value == 0 { Text(goalText("Onbekend","Unknown")) }
+                        else { Text(value, format: .number) }
                     }
-                    Text(verbatim: field.unit).foregroundStyle(.secondary)
+                    if editable || field != .circuit || value != 0 { Text(verbatim: field.unit).foregroundStyle(.secondary) }
                 }
                 .monospacedDigit()
             }
@@ -898,7 +952,8 @@ private extension InstallationView {
                 InstallationCarPicker(session: session, model: model).id(session.revision)
             }
             editor(.carBattery, model)
-            editor(.chargerPower, model)
+            Button(goalText("Laadpaal en laadvermogen", "Charger and charging power")) { navigate(.charger) }
+                .disabled(session.dirty || session.saving)
         } header: { Text(goalText("Auto en laadpaal", "Car and charger")) }
             .listRowBackground(themeColor(theme.panel))
         Section {

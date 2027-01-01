@@ -91,8 +91,8 @@ private final class HouseEditor {
         let current = store.connectionRevision
         if let action {
             guard !busy, current == revision, snapshot != nil else { return }
-            if action == .activate && session.data?.dirty(.meters) == true {
-                message = goalText("Bewaar eerst de wijzigingen bij Energiemeters.", "Save Energy meters changes first.")
+            if action == .activate && (session.data?.dirty(.meters) == true || session.data?.dirty(.charger) == true) {
+                message = goalText("Bewaar eerst de wijzigingen aan de netaansluiting of laadpaal.", "Save changes to the grid connection or charger first.")
                 return
             }
         } else if current != revision {
@@ -149,7 +149,7 @@ private final class HouseEditor {
             if action == .activate {
                 let cars = layout.nodes.filter { $0.kind == "charger" }
                 if cars.count == 1, let car = cars.first {
-                    session.data?.accept(["house.charger_load_balancing":.bool(car.balancing && car.scope == "grid")], for: .meters)
+                    session.data?.accept(["house.charger_load_balancing":.bool(car.balancing && car.scope == "grid")], for: .charger)
                 }
                 message = goalText("Indeling bevestigd", "Layout confirmed")
             } else if action == .draft {

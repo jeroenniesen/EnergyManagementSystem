@@ -124,9 +124,9 @@ async function openMore(page: Page) {
   await expect(page.getByTestId("home-more-body")).toBeVisible();
 }
 
-/** The season strategy lives at the top of Beheer → Instellingen (dashboard redesign 2026-12-13). */
+/** The season strategy lives under Home battery. */
 async function openStrategy(page: Page) {
-  await page.evaluate(() => { window.location.hash = "#manage"; });
+  await page.evaluate(() => { window.location.hash = "#manage/settings/strategy"; });
   await expect(page.getByTestId("strategy-card")).toBeVisible();
 }
 
@@ -858,7 +858,8 @@ test.describe("EMS dashboard", () => {
       await inventory("insights", { card: 3 });
 
       await page.goto("/#manage");
-      if (viewport.name === "phone") await page.getByTestId("group-ui").click();
+      await page.getByTestId("topic-personal").click();
+      await page.getByTestId("group-ui").click();
       await inventory("manage", { "selected-section": 1 });
 
       await page.goto("/#car");
@@ -3085,6 +3086,7 @@ test.describe("EMS dashboard", () => {
   }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("group-control").click();
     await expect(page.getByTestId("field-control.hold_battery_when_car_charging")).toHaveCount(0);
     await expect(page.getByTestId("field-control.car_charging_battery_mode")).toHaveCount(0);
@@ -3378,6 +3380,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("system")).toBeVisible();
     await expect(page.getByTestId("checks")).toBeVisible();
@@ -3434,6 +3437,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     const incidents = page.getByTestId("incidents");
     await expect(incidents).toContainText("15 incidents in the last 7 days");
@@ -3466,6 +3470,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("incident-type-action-command_failed")).toContainText(
       "check the Indevolt gateway's power/network",
@@ -3506,6 +3511,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("incident-type-action-command_failed")).toBeVisible();
     await expect(page.getByTestId("incident-type-action-cluster_mismatch")).toHaveCount(0);
@@ -3533,6 +3539,7 @@ test.describe("EMS dashboard", () => {
   test("System tab groups checks with a readiness sentence", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("system-readiness")).toBeVisible();
     await expect(page.getByTestId("check-group-Battery & control")).toBeVisible();
@@ -3558,6 +3565,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     const authRow = page.getByTestId("check-auth");
     await expect(authRow.locator(".check-status")).toHaveAttribute("data-status", "warn");
@@ -3583,6 +3591,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     const authRow = page.getByTestId("check-auth");
     await expect(authRow.locator(".check-status")).toHaveAttribute("data-status", "ok");
@@ -3610,6 +3619,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     const row = page.getByTestId("health-planning-intelligence");
     await expect(row).toBeVisible();
@@ -3651,6 +3661,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("model-health")).toBeVisible();
 
@@ -3693,6 +3704,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     const action = page.getByTestId("health-action-solar");
     // The user's exact production question was "what setting should I adjust?" — the answer is
@@ -3722,6 +3734,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("model-health")).toBeVisible();
 
@@ -3739,7 +3752,7 @@ test.describe("EMS dashboard", () => {
     await expect(page.getByTestId("health-action-solar")).toContainText(
       "needs a few more sunny days of evidence",
     );
-    await expect(page.getByTestId("health-action-solar")).toContainText("Manage → Settings → Planner");
+    await expect(page.getByTestId("health-action-solar")).toContainText("Settings → Home battery → Planner");
     await expect(page.getByTestId("health-load")).toContainText("Working well");
     await expect(page.getByTestId("health-action-load")).toHaveCount(0); // only warn rows get one
     // The unmeasurable track reads as an honest, non-alarming empty state, not a false OK/warn.
@@ -3773,6 +3786,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("model-health")).toBeVisible();
 
@@ -3803,22 +3817,22 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     const link = page.getByTestId("health-action-link-solar");
     await expect(link).toBeVisible();
-    await expect(link).toHaveText("Manage → Settings → Planner");
+    await expect(link).toHaveText("Settings → Home battery → Planner");
     // The sentence around the link is preserved — only the destination phrase is clickable.
     // (No solar_advice in this mock → the honest needs-more-evidence wording.)
     await expect(page.getByTestId("health-action-solar")).toContainText(
       "needs a few more sunny days of evidence",
     );
     await link.click();
-    await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("settings")).toBeVisible();
     await expect(page.getByTestId("system")).toHaveCount(0);
     // The deep-link lands straight on the Planner section (not just the Settings tab in general) —
     // its own nav item is active and one of its real fields is already on screen.
-    await expect(page.getByTestId("group-planner")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("topic-storage")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("field-planner.solar_confidence")).toBeVisible();
   });
 
@@ -3836,13 +3850,14 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     const link = page.getByTestId("health-action-link-plan_execution");
     await expect(link).toBeVisible();
     await expect(link).toHaveText("Audit log");
     await link.click();
-    await expect(page.getByTestId("manage-tab-audit")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("audit")).toBeVisible();
+    await expect(page).toHaveURL(/#manage\/audit$/);
     await expect(page.getByTestId("system")).toHaveCount(0);
   });
 
@@ -3860,6 +3875,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("health-action-load")).toBeVisible();
     await expect(page.getByTestId("health-action-link-load")).toHaveCount(0);
@@ -3881,6 +3897,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("model-health-summary")).toHaveText(
       "One part of the picture needs a look; safe planning continues in the meantime.",
@@ -3904,6 +3921,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("model-health-summary")).toHaveText(
       "Two parts of the picture need a look; safe planning continues in the meantime.",
@@ -3924,6 +3942,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("model-health-summary")).toHaveText(
       "Three parts of the picture need a look; safe planning continues in the meantime.",
@@ -3946,6 +3965,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("model-health")).toBeVisible();
 
@@ -3975,6 +3995,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-system").click();
     await expect(page.getByTestId("health-backups")).toContainText("No backup has run yet");
     await expect(page.getByTestId("health-backups")).toContainText(
@@ -4006,6 +4027,7 @@ test.describe("EMS dashboard", () => {
   test("the Audit tab shows the change log", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-audit").click();
     await expect(page.getByTestId("audit")).toBeVisible();
     await expect(page.getByTestId("audit")).toContainText("Wijzigingslog");
@@ -4028,6 +4050,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-audit").click();
     await expect(page.getByTestId("audit-list")).toContainText("Would set battery to charge");
     await expect(page.getByTestId("audit-list")).toContainText("Changed 1 setting");
@@ -4039,6 +4062,7 @@ test.describe("EMS dashboard", () => {
     );
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
+    await page.getByTestId("topic-admin").click();
     await page.getByTestId("manage-tab-audit").click();
     const filter = page.getByTestId("audit-filter");
     await expect(filter.locator('option[value="ai_validation"]')).toHaveText("AI-controles");
@@ -4708,7 +4732,11 @@ test.describe("EMS dashboard", () => {
     ];
 
     async function mockUnconfirmedExport(page: Page, model = "spot_minus_tax") {
-      // Saldering is only offered before 1 Jan 2027: pin the browser date.
+      // Keep the mock server on the same side of the cutoff as the browser.
+      // A real post-cutoff dashboard correctly overrides the older browser clock.
+      const dashboard = await (await page.request.get("/api/dashboard")).json();
+      delete dashboard.export_change;
+      await page.route("**/api/dashboard", route => route.fulfill({ json: dashboard }));
       await page.clock.setFixedTime(new Date("2026-12-20T12:00:00"));
       let saved: Record<string, unknown> = {};
       await page.route("**/api/settings", async (route) => {
@@ -4781,7 +4809,7 @@ test.describe("EMS dashboard", () => {
       const readSaved = await mockUnconfirmedExport(page);
       await page.goto("/");
       await page.getByTestId("nav-manage").click();
-      await page.getByTestId("group-prices").click();
+      await page.getByTestId("topic-contract").click();
       await expect(page.getByTestId("export-model-banner")).toBeVisible();
       await page.getByTestId("export-model-saldering").click();
       await expect(page.getByTestId("export-model-banner")).toBeHidden();
@@ -4833,8 +4861,13 @@ test.describe("F-48 voorlopig badge", () => {
     await expect(badge).toHaveText("voorlopig");
     await expect(badge).toHaveAttribute("role", "status");
     for (const theme of ["light", "dark"] as const) {
-      await page.evaluate((value) => {
+      await page.evaluate(async (value) => {
         document.documentElement.setAttribute("data-theme", value);
+        // Measure the settled palette, not a transition between light and dark.
+        await new Promise(requestAnimationFrame);
+        await Promise.allSettled(document.getAnimations()
+          .filter(animation => animation instanceof CSSTransition)
+          .map(animation => animation.finished));
       }, theme);
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     }

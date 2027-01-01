@@ -342,8 +342,8 @@ test.describe("Car view", () => {
     const link = page.getByTestId("car-enable-settings-link");
     await expect(link).toBeVisible();
     await link.click();
-    await expect(page.getByTestId("manage-tab-settings")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("group-ev")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("settings")).toBeVisible();
+    await expect(page.getByTestId("topic-vehicle")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("field-ev.advice_enabled")).toBeVisible();
   });
 });

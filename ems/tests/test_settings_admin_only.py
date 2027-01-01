@@ -89,6 +89,11 @@ def test_operate_token_of_an_admin_is_held_to_the_user_keys(tmp_path):
     db = str(tmp_path / "ems.sqlite")
     operate = _token(db, "admin", "admin", kind="access", tier="operate")
     with TestClient(_app(db)) as c:
+        permissions = c.get("/api/settings", headers=operate).json()
+        assert permissions["installation_admin"] is False
+        assert permissions["installation_operate"] is True
+        assert "away.pause_car_advice" in permissions["user_settings"]
+        assert "ev.circuit_a" not in permissions["user_settings"]
         r = c.post("/api/settings", headers=operate, json={"explainer.base_url": NEW_AI})
         assert r.status_code == 403
         assert c.post("/api/settings", headers=operate,

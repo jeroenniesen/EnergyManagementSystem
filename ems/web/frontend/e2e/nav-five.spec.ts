@@ -82,7 +82,7 @@ test.describe("Five-item navigation", () => {
     await expect(page).toHaveURL(/#manage\/audit$/);
     await expect(page.getByTestId("audit")).toBeVisible();
     await expect(page.getByTestId("nav-day")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByTestId("manage-tab-audit")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("audit")).toBeVisible();
     await page.goBack();
     await expect(page.getByTestId("nav-day")).toHaveAttribute("aria-current", "page");
     await page.goBack();
@@ -106,20 +106,20 @@ test.describe("Five-item navigation", () => {
   test("notification and profile shortcuts select the correct settings without a save", async ({ page }) => {
     await page.goto("/#manage/profile");
     await page.getByTestId("profile-theme-link").click();
-    await expect(page.getByTestId("group-ui")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("topic-personal")).toHaveAttribute("aria-current", "page");
     await page.getByTestId("notif-bell").click();
     await page.getByRole("link", { name: "Meldingsvoorkeuren" }).click();
     await expect(page.getByTestId("notif-panel")).toHaveCount(0);
-    await expect(page.getByTestId("group-notify")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("topic-alerts")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("settings-save")).toHaveCount(0);
   });
 
   test("compact navigation and strategy stay inside the screen", async ({ page }) => {
-    await page.goto("/#manage");
+    await page.goto("/#manage/settings/strategy");
     await expect(page.getByTestId("strategy-card")).toBeVisible();
     for (const width of [320, 390, 768, 1024]) {
       await page.setViewportSize({ width, height: 860 });
-      const clipped = await page.locator(".topbar button, .manage-tab, .strategy-seg button").evaluateAll(
+      const clipped = await page.locator(".topbar button, .settings-nav-item:visible, .strategy-seg button").evaluateAll(
         buttons => buttons.filter(button => {
           const box = button.getBoundingClientRect();
           return box.left < 0 || box.right > innerWidth || button.scrollWidth > button.clientWidth + 1;
@@ -150,8 +150,8 @@ test.describe("Five-item navigation", () => {
 
   test("a cold load of #setup opens Beheer on the Inrichten tab", async ({ page }) => {
     await page.goto("/#setup");
-    await expect(page.getByTestId("manage-tab-setup")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("setup-checklist")).toBeVisible();
+    await expect(page).toHaveURL(/#setup$/);
     await expect(page.getByTestId("nav-manage")).toHaveAttribute("aria-current", "page");
   });
 });

@@ -2,7 +2,10 @@ import { TibberVehicle } from "./TibberVehicle";
 import { BatteryOptions } from "./BatteryOptions";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { HouseSettings } from "./HouseSettings";
+import { topics, directory, topicFor, topicTitle, topicIcons, fieldOwner, aliases, serviceLinks } from "./settingsMap";
+import type { ManageTab } from "./Manage";
+import "./settingsHub.css";
+import { HousePreview, HouseSettings } from "./HouseSettings";
 import { InstallationStatus, ContractExample } from "./InstallationStatus";
 import { SettingsTrip } from "./SettingsTrip";
 import { AccountTokens } from "./AccountTokens";
@@ -99,7 +102,7 @@ export type SettingField = {
   /** Enum tokens shown greyed out and not selectable (e.g. planner.mode ml/advisory until M6). */
   disabled_options?: string[] | null;
 };
-type SettingsResp = { schema: SettingField[]; values: Record<string, number | boolean | string> };
+type SettingsResp = { installation_admin?:boolean; installation_operate?:boolean; user_settings?:string[]; configured_limits?:string[]; schema: SettingField[]; values: Record<string, number | boolean | string> };
 type Values = Record<string, number | boolean | string>;
 type PlanMetrics = {
   summary: string;
@@ -162,23 +165,9 @@ function restartPollConfig(): { intervalMs: number; timeoutMs: number } {
   };
 }
 
-// Two-pane menu: sidebar sections grouped under intent headers. This order REPLACES the old flat
-// GROUP_ORDER for navigation; any unknown/future group appends under "App" (see below). "overview"
-// and "remote" are chrome-only sections (no schema fields): the live-writing checklist, and the
-// phone app + relay (moved out of Access & security so people can find it).
-const NAV_GROUPS: { id: string; sections: string[] }[] = [
-  { id: "top", sections: ["overview", "house", "strategy", "prices"] },
-  { id: "personal", sections: ["ev", "notify", "away"] },
-  { id: "manage", sections: ["diagnostics", "connection", "meters", "battery", "site", "consumers", "planner", "control"] },
-  { id: "app", sections: ["ai", "reporting", "remote", "access", "ui"] },
-];
-const NAV_HEADER = localized<Record<string, string>>({
-  nl: { top: "Je installatie", personal: "Persoonlijk", manage: "Beheer", app: "App" },
-  en: { top: "Your setup", personal: "Personal", manage: "Management", app: "App" },
-});
 const GROUP_TITLE = localized<Record<string, string>>({
   nl: {
-    house: "Mijn huis", overview: "Installatiestatus", diagnostics: "Diagnose",
+    grid:"Netaansluiting en laadgroep", charger:"Laadpaal", delivery:"Meldingsdiensten", house: "Indeling en apparaten", overview: "Installatiestatus", diagnostics: "Diagnose",
     strategy: "Batterijstrategie",
     connection: "Verbinding",
     meters: "Energiemeters (HomeWizard)",
@@ -198,7 +187,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     away: "Vakantie",
   },
   en: {
-    house: "My home", overview: "Installation status", diagnostics: "Diagnostics",
+    grid:"Grid connection and charger circuit", charger:"Charger", delivery:"Notification services", house: "Layout and devices", overview: "Installation status", diagnostics: "Diagnostics",
     strategy: "Battery strategy",
     connection: "Connection",
     meters: "Energy meters (HomeWizard)",
@@ -533,7 +522,8 @@ function NumberInput({
         ref={inputRef}
         id={`set-${field.key}`}
         type="number"
-        value={raw}
+        value={field.key==="ev.circuit_a" && raw==="0" && value===0 ? "" : raw}
+        placeholder={field.key==="ev.circuit_a" ? tr("Onbekend","Unknown"):undefined}
         disabled={disabled}
         min={field.min ?? undefined}
         max={field.max ?? undefined}
@@ -663,6 +653,8 @@ function Field({
           <option key={o} value={o} disabled={blocked.has(o)}>
             {field.key === "ev.soc_source"
               ? (o === "manual" ? tr("Zelf invullen", "Manual") : o === "tibber" ? "Tibber" : "Home Assistant")
+              : o === "unset" ? tr("Nog niet bevestigd", "Not confirmed yet")
+              : o === "custom" && field.key === "control.grid_fuse" ? tr("Eigen limiet (watt)", "Custom limit (watts)")
               : SETTING_OPTION_LABEL[o] ?? humanize(o)}
           </option>
         ))}
@@ -856,15 +848,18 @@ function LiveWritingPanel({
 }
 
 export function Settings({
+  guard, openTab,
   strategy,
   onSaved,
   initialSection,
-  canOperate = true,
+  canOperate: sessionCanOperate = true,
   isAdmin = false,
   identityAuth = false,
   onOpenSetup,
   revision = 0,
 }: {
+  guard?: React.MutableRefObject<null | ((hash:string) => boolean)>;
+  openTab?: (tab:ManageTab) => void;
   strategy?: ReactNode;
   // Bumped by App after the strategy card above saves: re-read the settings in place. A remount
   // (the old `key`) showed "Loading settings…" and took the card with it, so keyboard focus fell
@@ -892,6 +887,14 @@ export function Settings({
   const [schema, setSchema] = useState<SettingField[] | null>(null);
   const [liveStatus, setLiveStatus] = useState<LiveWritingStatus | null>(null);
   const [values, setValues] = useState<Values>({});
+  const [access, setAccess] = useState<Pick<SettingsResp, "installation_admin" | "installation_operate" | "user_settings">>({});
+  const canOperate = sessionCanOperate && access.installation_operate !== false;
+  function applyAccess({installation_admin, installation_operate, user_settings}: SettingsResp) {
+    setAccess({installation_admin, installation_operate, user_settings});
+  }
+  const [configured,setConfigured] = useState<string[]>();
+  const [verify,setVerify] = useState(false);
+  const [reviewGrid,setReviewGrid] = useState(false);
   const [houseDirty,setHouseDirty] = useState(false);
   const [edited, setEdited] = useState<Values>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -965,7 +968,7 @@ export function Settings({
   // True after this view pushed #manage/settings/<id>. The mobile "All settings" button pops that
   // entry (browser-back). A section opened from a copied URL did not push, so the button writes
   // #manage instead of leaving the app.
-  const sectionPushedRef = useRef(false);
+
   useEffect(() => {
     // Reset to true on setup (not just false on cleanup): under React.StrictMode dev runs
     // setup→cleanup→setup, so without this the ref would stay false after the first cleanup and
@@ -1084,7 +1087,9 @@ export function Settings({
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const b: SettingsResp = await r.json();
         if (!alive) return;
-        setSchema(b.schema);
+        setSchema(b.schema.map(f => ({...f, group:fieldOwner(f)})));
+        applyAccess(b);
+        setConfigured(b.configured_limits);
         setValues(b.values);
         setEdited(b.values);
       } catch (e) {
@@ -1101,7 +1106,6 @@ export function Settings({
   // already pushed it, and writing here would replace that history entry.
   useEffect(() => {
     if (!initialSection) {
-      sectionPushedRef.current = false;
       setMobileList(true);
       setActiveSection(null);
       return;
@@ -1177,7 +1181,9 @@ export function Settings({
         const b: SettingsResp = await r.json();
         if (!alive) return;
         // Same values a remount would load (unsaved edits are dropped, as before).
-        setSchema(b.schema);
+        setSchema(b.schema.map(f => ({...f, group:fieldOwner(f)})));
+        applyAccess(b);
+        setConfigured(b.configured_limits);
         setValues(b.values);
         setEdited(b.values);
       } catch {
@@ -1226,7 +1232,7 @@ export function Settings({
   // The car database is static (ems/cars.py) — fetched once, lazily, the first time the Car
   // section is opened (not on every Settings load, since most homes never open it).
   useEffect(() => {
-    if (activeSection !== "ev" || cars !== null) return;
+    if (activeSection !== "charger" || cars !== null) return;
     let alive = true;
     (async () => {
       try {
@@ -1252,6 +1258,34 @@ export function Settings({
   }
   const changeCount = Object.keys(changed).length;
   const dirty = changeCount > 0;
+  // Navigation through the app shell, hashes and browser history all share this guard.
+  useEffect(() => {
+    setReviewGrid(false);
+    setVerify(false);
+  }, [edited]);
+  useEffect(() => {
+    if (!dirty && !houseDirty && status !== "saving") return;
+    const here = window.location.hash;
+    function leave(hash:string) {
+      if (hash === here) return true;
+      if (status === "saving" || !window.confirm(tr("Niet-opgeslagen wijzigingen weggooien?",
+          "Discard unsaved changes?"))) {
+        if (window.location.hash !== here) window.history.pushState(null,"",here);
+        return false;
+      }
+      if (guard) guard.current=null;
+      reset();
+      setHouseDirty(false);
+      return true;
+    }
+    function unload(e: BeforeUnloadEvent) { e.preventDefault(); e.returnValue = true; }
+    window.addEventListener("beforeunload",unload);
+    if(guard) guard.current=leave;
+    return () => {
+      if(guard) guard.current=null;
+      window.removeEventListener("beforeunload",unload);
+    };
+  },[dirty,houseDirty,status,values,guard,initialSection]);
   // Did any changed field require a restart to take effect?
   const restartChanged = (schema ?? []).some(
     (f) => f.applies === "restart" && f.key in changed,
@@ -1333,6 +1367,7 @@ export function Settings({
     const q = search.trim().toLowerCase();
     if (!q) return false;
     const title = (GROUP_TITLE[group] ?? group).toLowerCase();
+    if (aliases[group]?.includes(q)) return true;
     if (title.includes(q)) return true;
     const hint = (
       group === "access" && identityAuth ? ACCESS_IDENTITY.hint : (GROUP_HINT[group] ?? "")
@@ -1351,6 +1386,10 @@ export function Settings({
   }
 
   function openSection(group: string, highlight: string | null = null) {
+    if (highlight) group = schema?.find(f=>f.key===highlight)?.group ?? group;
+    const next = serialiseAppHash("manage", "settings", group);
+    if (guard?.current && !guard.current("#"+next)) return;
+    if (group !== activeSection) setStatus("idle");
     setActiveSection(group);
     setMobileList(false);
     setHighlightKey(highlight);
@@ -1360,25 +1399,19 @@ export function Settings({
     }
     // Push #manage/settings/<id>. Dispatch hashchange in this turn: the browser's own event can
     // land after a later back/forward and would otherwise leave the previous section on screen.
-    const next = serialiseAppHash("manage", "settings", group);
     const current = window.location.hash.replace(/^#\/?/, "");
     if (current !== next) {
-      sectionPushedRef.current = true;
       window.location.hash = next;
     }
     window.dispatchEvent(new Event("hashchange"));
   }
 
-  // Mobile "← All settings": pop the section entry this view pushed. A bookmarked section was
-  // not pushed here, so point the hash at bare #manage (still a history step, still the list).
+  // Always return to the directory, including after following a bookmarked task.
   function backToAllSettings() {
-    if (sectionPushedRef.current) {
-      sectionPushedRef.current = false;
-      window.history.back();
-      return;
-    }
     if (parseAppHash(window.location.hash).settingsSection) {
-      window.location.hash = serialiseAppHash("manage", "settings");
+      const next = serialiseAppHash("manage", "settings");
+      if (guard?.current && !guard.current("#"+next)) return;
+      window.location.hash = next;
       window.dispatchEvent(new Event("hashchange"));
       return;
     }
@@ -1387,11 +1420,45 @@ export function Settings({
 
   function handleNavClick(group: string) {
     // In search mode, selecting a result jumps to (and highlights) the first matching field.
+    if (group === "@car") { window.location.hash = "car"; return; }
+    if (group.startsWith("@")) { openTab?.(group.slice(1) as ManageTab); return; }
     const keys = search.trim() ? matchedKeys(group) : [];
     openSection(group, keys[0] ?? null);
   }
 
+  async function verifyLimits() {
+    setStatus("saving");
+    try {
+      const check = await apiFetch("/api/settings", {cache:"no-store"});
+      if (!check.ok) throw new Error();
+      const saved: SettingsResp = await check.json();
+      const confirmed = Object.keys(changed).every(k => saved.values[k] === changed[k]);
+      setValues(saved.values);
+      setEdited(confirmed ? saved.values : {...saved.values, ...changed});
+      applyAccess(saved);
+      setConfigured(saved.configured_limits);
+      setVerify(false);
+      if (!confirmed) {
+        setErrors({_:tr("EMS heeft andere waarden. Controleer je wijziging opnieuw.",
+          "EMS has different values. Review your change again.")});
+        setStatus("error");
+        return;
+      }
+      setErrors({});
+      setLastSaveRestart(false);
+      setStatus("saved");
+      setBoundsRefreshKey(k => k + 1);
+      onSaved?.(saved.values);
+    } catch {
+      setVerify(true);
+      setErrors({_:tr("Opgeslagen waarde nog niet bevestigd.", "Saved value not yet confirmed.")});
+      setStatus("error");
+    }
+  }
+
   async function save() {
+    if (verify) return verifyLimits();
+    if (active==="grid" && !reviewGrid) { setReviewGrid(true); return; }
     if (draftNeedsControlConfirm(values, edited) && !armConfirming) {
       setArmConfirming(true);
       return;
@@ -1405,9 +1472,15 @@ export function Settings({
       .filter((f) => f.applies === "restart" && f.key in changed)
       .map((f) => f.key);
     try {
+      const headers: Record<string,string> = {"content-type": "application/json"};
+      if (configured && (active==="grid" || active==="charger")) {
+        const keys = active==="grid" ? ["control.grid_fuse","control.grid_limit_w","ev.circuit_a"]
+          : ["ev.charger_kw","house.charger_load_balancing"];
+        headers["X-EMS-Expected-Limits"] = JSON.stringify(Object.fromEntries(
+          keys.map(key => [key, configured.includes(key) ? values[key] : null])));
+      }
       const r = await apiFetch("/api/settings", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
+        method: "POST", headers,
         body: JSON.stringify(changed),
       });
       // apiFetch already cleared the (now-invalid) token and triggered the central 401 handler on
@@ -1417,15 +1490,15 @@ export function Settings({
         setStatus("idle");
         return;
       }
-      const b = await r.json();
+      const b = await r.json().catch(() => null);
       if (r.status === 422) {
-        setErrors(b.errors ?? {});
+        setErrors(b?.errors ?? {_:tr("Controleer de ingevoerde waarden.", "Check the entered values.")});
         setStatus("error");
         return;
       }
       // In-app go-live gate: the server refuses Watch only OFF / control ON unless an admin
       // session asks and the readiness checks pass. Show it in words, not as an error code.
-      if (b.detail === "go_live_admin_only" || b.detail === "go_live_not_ready") {
+      if (b?.detail === "go_live_admin_only" || b?.detail === "go_live_not_ready") {
         setErrors({
           _: b.detail === "go_live_admin_only"
             ? GO_LIVE_SAVE_REFUSED.adminOnly
@@ -1435,7 +1508,19 @@ export function Settings({
         setStatus("error");
         return;
       }
-      if (!r.ok) throw new Error(b.detail ?? `HTTP ${r.status}`);
+      if (r.status===409 && b?.detail==="limits_changed") return verifyLimits();
+      if (r.status===403) {
+        setErrors({_:tr("Je hebt geen toestemming voor deze wijziging. Meld je thuis aan als beheerder.",
+          "You cannot change this setting. Sign in at home as an administrator.")});
+        setStatus("error");
+        return;
+      }
+      if (!r.ok) {
+        setErrors({_:tr("Opslaan mislukt.", "Could not save.") + " (HTTP " + r.status + ")"});
+        setStatus("error");
+        return;
+      }
+      if (active === "grid" || active === "charger") return verifyLimits();
       setValues(b.values);
       setEdited(b.values);
       setSolarAdviceApplied(false);
@@ -1459,6 +1544,7 @@ export function Settings({
       }
       onSaved?.(b.values);
     } catch (e) {
+      if (active === "grid" || active === "charger") return verifyLimits();
       setErrors({ _: String(e) });
       setStatus("error");
     }
@@ -1481,8 +1567,7 @@ export function Settings({
   }
   if (!schema) return <div className="loading">Loading settings…</div>;
 
-  // Build the navigation: known sections under their headers + any unknown/future group appended
-  // under "App". Only sections actually present in the schema are shown —
+  // Keep future schema groups reachable under Management. Only groups present are shown —
   // except Appliances (#263): wizard-only, no schema fields, always listed; and Access when the
   // user is signed in (Account / API tokens live there even if legacy shared-token fields are
   // hidden under identity auth).
@@ -1494,24 +1579,37 @@ export function Settings({
   present.add("diagnostics");
   present.add("remote");
   present.add("away");
-  const known = new Set(NAV_GROUPS.flatMap((g) => g.sections));
-  const unknown = [...present].filter((g) => !known.has(g));
-  const navGroups = NAV_GROUPS.map((g, i) => ({
-    id: g.id,
-    header: NAV_HEADER[g.id] ?? "",
-    sections: (i === NAV_GROUPS.length - 1 ? [...g.sections, ...unknown] : g.sections).filter((s) =>
-      present.has(s),
-    ),
-  }));
-  const orderedSections = navGroups.flatMap((g) => g.sections);
-
+  const allTasks = Object.values(directory).flat();
+  const extra = [...present].filter(id => !allTasks.includes(id) && id!=="away");
+  const orderedSections = [...new Set([...present,...serviceLinks])];
+  const titles:Record<string,string> = {...GROUP_TITLE,
+    ev:tr("Accustand en laadadvies","Battery level and advice"),
+    battery:tr("Capaciteit en reserves","Capacity and reserves"),
+    consumers:tr("Slimme apparaten","Smart appliances"),
+    "@car":tr("Mijn auto en weekplanning","My car and weekly schedule"),
+    "@profile":tr("Profiel en taal","Profile and language"), "@setup":tr("Inrichten","Setup"),
+    "@system":tr("Systeem","System"), "@audit":tr("Logboek","Activity log"),
+    "@golive":tr("Live gaan","Go live"),
+  };
+  const labels = [tr("Energie","Energy"),tr("Dagelijks","Everyday"),tr("Systeem","System")];
+  const iconFor = (id:string) => ({
+    grid:"control", charger:"ev", house:"meters", delivery:"notify", "@car":"ev",
+    "@profile":"ui","@system":"diagnostics","@audit":"overview","@setup":"connection","@golive":"control"
+  } as Record<string,string>)[id] ?? id;
   const q = search.trim().toLowerCase();
+  const words = q.split(/\s+/);
+  const tibberMatches = words.includes("tibber") ? [
+    ["ev","ev.soc_source",tr("Accustand auto","Car battery level"),"auto car soc accustand battery"],
+    ["ev","ev.tibber_smart_charging",tr("Wie regelt het laden?","Who controls charging?"),"auto car smart slim laden charging"],
+    ["prices","prices.tibber_token",tr("Stroomprijzen","Electricity prices"),"prijs tarief price stroom contract token"],
+  ].filter(([,key,label,hints]) => words.every(word => word==="tibber" || (label.toLowerCase()+" "+hints).includes(word))
+     && schema.some(f=>f.key===key && isFieldVisible(f))) : [];
   const matchCount: Record<string, number> = {};
   const chromeMatch: Record<string, boolean> = {};
   if (q) {
     for (const s of orderedSections) {
       matchCount[s] = matchedKeys(s).length;
-      chromeMatch[s] = sectionChromeMatches(s);
+      chromeMatch[s] = sectionChromeMatches(s) || !!titles[s]?.toLowerCase().includes(q);
     }
   }
   // Field matches drive the nav count badge; chrome matches keep sections like Access visible
@@ -1521,8 +1619,47 @@ export function Settings({
     : orderedSections;
 
   // Effective active section: keep the selection valid, else fall back to the first section.
-  const active =
-    activeSection && present.has(activeSection) ? activeSection : orderedSections[0] ?? null;
+  const active = activeSection && (present.has(activeSection) || topics.some(t=>t===activeSection))
+    ? activeSection : "home";
+  const topic=topicFor(active);
+  const hub=active===topic && topic!=="away";
+  const canConfigure=canOperate && (access.installation_admin ?? (isAdmin || !identityAuth));
+  const unknown=tr("Onbekend","Unknown");
+  const circuit=(v:Values)=>Number(v["ev.circuit_a"])>0?v["ev.circuit_a"]+" A":unknown;
+  const fuse=String(values["control.grid_fuse"] ?? "unset");
+  const source=(key:string,label:string)=>configured && !configured.includes(key) ? " · "+label : "";
+  function limitText(key: string, v: Values): string {
+    if (key === "ev.circuit_a") return circuit(v);
+    if (key === "control.grid_limit_w") return v[key] + " W";
+    if (key === "control.grid_fuse") {
+      const choice = String(v[key]);
+      if (choice === "unset") return tr("Nog niet bevestigd","Unconfirmed");
+      return choice === "custom" ? tr("Eigen limiet","Custom limit") : fuseLabel(choice);
+    }
+    return String(v[key]);
+  }
+  const mainFuse=fuse==="unset"?tr("Nog niet bevestigd","Unconfirmed"):fuse==="custom"?
+    values["control.grid_limit_w"]+" W":fuseLabel(fuse)+source("control.grid_fuse",tr("afgeleid","derived"));
+  const summaries: Record<string,string> = {
+    grid: tr("Hoofdzekering ","Main fuse ")+mainFuse+" · "+tr("Laadgroep","Charger circuit")+" "+circuit(values),
+    charger: (values["ev.charger_kw"]??"—")+" kW"+source("ev.charger_kw",tr("standaard","default"))+
+      " · "+tr("Load balancing","Load balancing")+" "+(values["house.charger_load_balancing"]?tr("aan","on"):tr("uit","off")),
+    meters:tr("P1 en tussenmeters","P1 and submeters"),
+    house:tr("Meter of apparaat toevoegen · Peblar · illustraties","Add meter or device · Peblar · artwork"),
+    strategy:tr("Elke nacht vol","Full every night")+" · "+(values["strategy.nightly_full"]?tr("Aan","On"):tr("Uit","Off")),
+    battery:tr("Capaciteit, reserves en grenzen","Capacity, reserves and limits"),
+    ev:tr("Bron van je accustand en slim laden","Battery source and smart charging"),
+    "@car":tr("Auto, vertrektijden en thuisaccu tijdens laden","Car, departures and home battery while charging"),
+    prices:tr("Prijsbron, tarieven en terugleveren","Price source, tariffs and export"),
+    notify:tr("Onderwerpen en ontvangst op je telefoon","Topics and delivery on your phone"),
+    delivery:"APNs · ntfy",
+  };
+  const taskList=(ids:string[]) => <div className="settings-task-list">{ids.filter(id=>orderedSections.includes(id)).map(id=>
+    <button className="settings-task" key={id} type="button" onClick={()=>handleNavClick(id)}
+      data-testid={id.startsWith("@") ? "manage-tab-"+id.slice(1):(q ? "task-" : "group-")+id}>
+      <SectionIcon group={iconFor(id)}/><span><b>{titles[id]??id}</b>
+      {summaries[id] && <small>{summaries[id]}</small>}</span>
+    </button>)}</div>;
 
   function setFuse(v: string) {
     // Keep the watt field aligned in the draft so Save posts a consistent pair and the
@@ -1547,7 +1684,12 @@ export function Settings({
           field={f}
           value={f.key === exportFeeKey ? exportFee(edited) : edited[f.key]}
           error={errors[f.key]}
-          disabled={status === "saving" || !canOperate || nightReserveWinterLocked}
+          disabled={status === "saving" || !canOperate || nightReserveWinterLocked ||
+            (!canConfigure && !(access.user_settings ?? ["strategy.mode","strategy.summer_grid_topup","ev.car_id","ev.battery_kwh",
+              "ev.schedule","control.hold_battery_when_car_charging","control.car_charging_battery_mode",
+              "control.car_discharge_w","away.start","away.end","away.pause_car_advice","heating.done"]).includes(f.key)
+             && !(f.key==="control.dry_run" && values[f.key]===false)
+             && !(f.key==="control.operational" && values[f.key]===true))}
           secretSet={Boolean(values[`${f.key}.__set`])}
           restartPending={restartPendingKeys.has(f.key)}
           onChange={(v) => {
@@ -1562,8 +1704,8 @@ export function Settings({
         />
         {f.key === "control.grid_fuse" && edited["control.grid_fuse"] === "unset" && (
           <p className="advisor-hint" role="status" data-testid="grid-fuse-unset-hint">
-            Not confirmed yet — EMS is using the conservative 1×25 A (5750 W) default until you
-            choose your real main fuse. Three-phase homes are usually 3×25 or 3×35.
+            {tr("Nog niet bevestigd. EMS rekent voorlopig met 1×25 A (5750 W).",
+              "Not confirmed yet. EMS currently uses the 1×25 A (5750 W) default.")}
           </p>
         )}
         {f.key === "control.grid_fuse" && edited["control.grid_fuse"] === "unset" && tibberFuse && (
@@ -1575,7 +1717,7 @@ export function Settings({
                 type="button"
                 className="btn secondary"
                 data-testid={`grid-fuse-tibber-${opt}`}
-                disabled={status === "saving" || !canOperate}
+                disabled={status === "saving" || !canConfigure}
                 onClick={() => setFuse(opt)}
               >
                 {TIBBER_FUSE.pick(fuseLabel(opt))}
@@ -1611,7 +1753,7 @@ export function Settings({
             advice={solarAdvice}
             currentPct={Number(edited[f.key] ?? f.default)}
             applied={solarAdviceApplied}
-            disabled={status === "saving" || !canOperate}
+            disabled={status === "saving" || !canConfigure}
             onApply={(pct) => {
               set(f.key, pct); // same set() the field's own control uses — dirty ⇒ sticky save bar
               setSolarAdviceApplied(true);
@@ -1644,7 +1786,7 @@ export function Settings({
     : [];
   const basicFields = sectionFields.filter((f) => !f.advanced);
   const advancedFields = sectionFields.filter((f) => f.advanced);
-  const blocks = installationSections(active ?? "", basicFields);
+  const blocks = installationSections(active, basicFields);
   const installation = ["battery", "meters", "site", "notify", "strategy", "prices", "ev", "overview", "house", "diagnostics"].includes(active ?? "");
   const advIsOpen = active ? advancedOpen.has(active) : false;
   const showSaveBar = canOperate && (dirty || status === "saved");
@@ -1776,45 +1918,31 @@ export function Settings({
               }}
             />
           </div>
-          <nav className="settings-nav" aria-label="Settings sections">
-            {navGroups.map((grp) => {
-              const secs = grp.sections.filter((s) => visibleSections.includes(s));
-              if (!secs.length) return null;
-              return (
-                <div className="settings-nav-group" key={grp.id}>
-                  {grp.header && <p className="settings-nav-header">{grp.header}</p>}
-                  {secs.map((s) => {
-                    const secDirty = schema.some((f) => f.group === s && f.key in changed);
-                    const secRestart = restartPending.has(s);
-                    const isActive = s === active;
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        className={`settings-nav-item${isActive ? " active" : ""}`}
-                        data-testid={`group-${s}`}
-                        aria-current={isActive ? "page" : undefined}
-                        onClick={() => handleNavClick(s)}
-                      >
-                        <SectionIcon group={s} className="settings-nav-icon" />
-                        <span className="settings-nav-label">{GROUP_TITLE[s] ?? s}</span>
-                        {q && matchCount[s] > 0 && (
-                          <span className="settings-nav-count" data-testid={`nav-count-${s}`}>
-                            {matchCount[s]}
-                          </span>
-                        )}
-                        {secDirty && <span className="settings-nav-dot" title="unsaved changes" />}
-                        {secRestart && (
-                          <span className="settings-nav-restart" title="restart to apply">
-                            restart
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })}
+          <nav className="settings-nav" aria-label={tr("Instellingen per onderwerp","Settings by topic")}>
+            {tibberMatches.length ? <>
+              {tibberMatches.map(([id,key,label])=>
+                <button key={key} type="button" className="settings-nav-item" onClick={()=>openSection(id,key)}>
+                  <SectionIcon group={id}/><span>{label}</span>
+                </button>)}
+            </> : q ? <>
+              {visibleSections.map(id => <button key={id} type="button" className="settings-nav-item"
+                data-testid={"group-"+id} onClick={()=>handleNavClick(id)}>
+                <SectionIcon group={iconFor(id)} /><span className="settings-nav-label">{titles[id]??id}</span>
+                {matchCount[id]>0 && <span className="settings-nav-count" data-testid={"nav-count-"+id}>{matchCount[id]}</span>}
+              </button>)}
+            </> : labels.map((label,j)=>
+              <div className="settings-nav-group" key={label}>
+                <p className="settings-nav-header">{label}</p>
+                {topics.map((id,index)=> (index<4?0:index<7?1:2)===j &&
+                  <button type="button" className={"settings-nav-item"+(topic===id?" active":"")}
+                    key={id} data-testid={"topic-"+id} aria-current={topic===id?"page":undefined}
+                    onClick={()=>openSection(id==="contract"?"prices":id==="alerts"?"notify":id)}>
+                    <SectionIcon group={topicIcons[index]} className="settings-nav-icon"/>
+                    <span className="settings-nav-label">{topicTitle(id)}</span>
+                    {dirty && topic===id && <span className="settings-nav-dot"/>}
+                    {[...restartPending].some(s=>topicFor(s)===id) && <span className="settings-nav-restart">{tr("herstart","restart")}</span>}
+                  </button>)}
+              </div>)}
             {q && visibleSections.length === 0 && (
               <p className="settings-nav-empty" data-testid="settings-search-empty">
                 {SHELL.noMatch(search)}
@@ -1826,22 +1954,36 @@ export function Settings({
         <div className="settings-content">
           <button
             type="button"
-            className="settings-back"
+            className="settings-back" hidden={!hub && !["away","prices","notify"].includes(active)}
             data-testid="settings-back"
             onClick={backToAllSettings}
           >
             {SHELL.back}
           </button>
 
-          {active && (
+          {hub ? <div className="settings-content-inner settings-hub" data-testid={"hub-"+topic}>
+            <div className="settings-topic-heading">
+              <div><h2>{topicTitle(topic)}</h2>
+                {topic==="home" && <small>{tr("Je installatie","Your installation")}</small>}
+                {topic==="vehicle" && values["ev.tibber_smart_charging"]===true &&
+                  <small>{tr("Volgens je instellingen regelt Tibber het laden. EMS vergelijkt.",
+                    "You indicated that Tibber controls charging. EMS compares.")}</small>}
+              </div>
+              {topic==="home" && <HousePreview/>}
+            </div>
+            {topic==="home" ? <>{taskList(["grid"])}{taskList(directory.home.slice(1))}</>
+              : taskList(topic==="admin"?[...directory.admin,...extra]:directory[topic])}
+          </div> : (
             <div className="settings-content-inner" data-density-kind="selected-section"
               data-installation={installation || undefined}>
+              {topic!==active && !["prices","notify"].includes(active) && <button className="btn-ghost settings-back task-parent" type="button"
+                onClick={()=>openSection(topic)}>‹ {topicTitle(topic)}</button>}
               <header className="settings-section-head">
                 <span className="settings-section-icon">
-                  <SectionIcon group={active} />
+                  <SectionIcon group={iconFor(active)} />
                 </span>
                 <div className="settings-section-headtext">
-                  <h2 className="settings-section-title">{GROUP_TITLE[active] ?? active}</h2>
+                  <h2 className="settings-section-title">{titles[active] ?? active}</h2>
                   {/* The legacy "access" hint talks about a shared token + the retired Access box;
                       under identity auth that's dead advice, so show the truthful blurb instead. */}
                   {(() => {
@@ -1854,34 +1996,31 @@ export function Settings({
                 </div>
               </header>
 
-              {active === "house" && (isAdmin || !identityAuth) && (
-                <details className="install-note" data-testid="house-connection">
-                  <summary>
-                    {tr("Netaansluiting en laadgroep", "Grid connection and charger circuit")}
-                    {values["ev.circuit_a"] != null && <small aria-live="polite">
-                      {" · "}{tr("Opgeslagen laadgroep", "Saved charger circuit")}{" · "}
-                      {Number(values["ev.circuit_a"]) > 0
-                        ? String(values["ev.circuit_a"]) + tr(" A per fase", " A per phase")
-                        : tr("Onbekend", "Unknown")}
-                    </small>}
-                  </summary>
-                  <p>{tr("Controleer de waarden in de meterkast. Kies Opslaan onder aan het scherm. De hoofdzekering begrenst ook de thuisbatterij.",
-                    "Check the ratings at the meter. Choose Save at the bottom of the screen. The main fuse also limits home battery charging.")}</p>
-                  {schema.filter(f => ["control.grid_fuse", "control.grid_limit_w", "ev.circuit_a"].includes(f.key)
-                    && isFieldVisible(f)).map(renderField)}
-                </details>
-              )}
+              {!canConfigure && ["grid","charger","meters","site","battery","control"].includes(active) &&
+                <p className="settings-topic-notice">{tr("Installatiewijzigingen vragen een beheerder die thuis is aangemeld.",
+                "Installation changes require an administrator signed in at home.")}</p>}
+              {active==="grid" && <div className="install-note" data-testid="house-connection">
+                <strong>{tr("Hoofdaansluiting","Grid connection")} · {mainFuse}</strong>
+                <p aria-live="polite">{tr("Opgeslagen laadgroep","Saved charger circuit")} · {circuit(values)}</p>
+                <small>{tr("Gebruik de waarde van de aparte groepsautomaat. De limiet van de laadpaal kan afwijken.",
+                "Use the dedicated circuit breaker rating. The charger limit may differ.")}</small>
+              </div>}
+              {active==="charger" && taskList(["grid","house"])}
+              {active==="house" && taskList(["grid","charger"])}
+              {active==="ev" && taskList(["@car","charger","grid"])}
+              {active==="meters" && taskList(["grid","charger"])}
               {(active === "house" || houseDirty) && <div hidden={active !== "house"}><HouseSettings
                 setup={isAdmin && !dirty && status !== "saving" ? onOpenSetup : undefined}
-                onCapacity={canOperate && !dirty && status !== "saving" ? kwh => {
+                onCapacity={canConfigure && !dirty && !houseDirty && status !== "saving" ? kwh => {
                   setEdited(prev => ({ ...prev, "battery.usable_kwh": kwh }));
                   openSection("battery", "battery.usable_kwh");
                 } : undefined}
                 savedFuse={values["control.grid_fuse"] === "custom" ? String(values["control.grid_limit_w"]) + " W"
                   : values["control.grid_fuse"] === "unset" ? tr("Nog niet bevestigd", "Unconfirmed")
-                  : values["control.grid_fuse"] ? fuseLabel(String(values["control.grid_fuse"])) : undefined} onDirty={setHouseDirty} canEdit={canOperate && !("house.charger_load_balancing" in changed) && (!identityAuth || isAdmin)}
+                  : values["control.grid_fuse"] ? fuseLabel(String(values["control.grid_fuse"])) : undefined} onDirty={setHouseDirty} canEdit={canConfigure && !("house.charger_load_balancing" in changed) && (!identityAuth || isAdmin)}
                 onBalance={enabled => {
                   const value = { "house.charger_load_balancing": enabled };
+                  setConfigured(prev => prev && [...new Set([...prev, "house.charger_load_balancing"])]);
                   setValues(prev => ({ ...prev, ...value }));
                   setEdited(prev => ({ ...prev, ...value }));
                 }} /></div>}
@@ -1889,7 +2028,7 @@ export function Settings({
                 <InstallationStatus values={values} diagnostic={active === "diagnostics"}
                   open={openSection} onStatus={setLiveStatus} />
               )}
-              {(active === "battery" || active === "strategy") && (
+              {active === "strategy" && (
                 <BatteryOptions disabled={dirty || status === "saving"} winter={strategyActive === "winter"}
                   onSaved={patch => {
                     const next = { ...values, ...patch };
@@ -1903,12 +2042,7 @@ export function Settings({
                 <section className="install-note">
                   <b>{tr("Strategie", "Strategy")} · {strategyActive === "summer" ? tr("Zomer", "Summer")
                     : strategyActive === "winter" ? tr("Winter", "Winter") : "—"}</b>
-                  <p>{tr("Na een wijziging van de bediening moet je EMS herstarten.",
-                    "Restart EMS after changing battery control.")}</p>
-                  {schema.filter(f => ["battery.min_reserve_soc", "control.dry_run", "control.operational"].includes(f.key)
-                    && isFieldVisible(f)).map(renderField)}
-                  {present.has("control") && <button type="button" className="btn-ghost" onClick={() => openSection("control")}>
-                    {GROUP_TITLE.control}</button>}
+                  {taskList(["battery","control"])}
                 </section>
               )}
               {active === "ev" && <SettingsTrip key={String(values["ev.advice_enabled"])}
@@ -1972,7 +2106,7 @@ export function Settings({
               {active === "consumers" && (
                 <HaWizard
                   values={values}
-                  canOperate={canOperate}
+                  canOperate={canConfigure}
                   onSaved={() => {
                     void (async () => {
                       try {
@@ -1994,7 +2128,7 @@ export function Settings({
               {active === "prices" && (
                 <SupplierCard
                   values={edited}
-                  canOperate={canOperate}
+                  canOperate={canConfigure}
                   onPatch={(patch) => setEdited((prev) => ({ ...prev, ...patch }))}
                 />
               )}
@@ -2115,6 +2249,15 @@ export function Settings({
               </p>
             )}
             <div className="settings-savebar-msg">
+              {reviewGrid && dirty && active==="grid" && <div className="settings-review" role="status">
+                {Object.keys(changed).map(k=><strong key={k}>
+                  {installationText(schema.find(f=>f.key===k)!).label} · {limitText(k,values)} → {limitText(k,edited)}
+                </strong>)}
+                {("control.grid_fuse" in changed || "control.grid_limit_w" in changed) &&
+                  <span>{tr("De netlimiet geldt ook voor de thuisaccu.", "The grid limit also applies to the home battery.")}</span>}
+                {"ev.circuit_a" in changed && tr("De laadgroep begrenst het advies. EMS verandert geen instellingen op je laadpaal.",
+                  "The circuit limits advice. EMS does not change charger settings.")}
+              </div>}
               {dirty && !showArmConfirm && (
                 <span className="settings-dirty" data-testid="settings-dirty">
                   {tr(
@@ -2125,7 +2268,8 @@ export function Settings({
                 </span>
               )}
               {status === "saved" && (
-                <span className="settings-msg-ok" data-testid="settings-saved">
+                <span className="settings-msg-ok" role="status" data-testid="settings-saved">
+                  {active === "grid" ? summaries.grid + " · " : ""}
                   {lastSaveRestart
                     ? tr(`Opgeslagen · ${RESTART_PENDING_LABEL}. De oude waarden blijven actief tot je herstart.`,
                         "Saved · Pending restart. The previous values remain active until you apply and restart.")
@@ -2133,7 +2277,7 @@ export function Settings({
                 </span>
               )}
               {status === "error" && errors._ && (
-                <span className="settings-msg-err">{errors._}</span>
+                <span className="settings-msg-err" role="alert">{errors._}</span>
               )}
             </div>
             {showArmConfirm ? (
@@ -2171,7 +2315,7 @@ export function Settings({
             ) : (
               <div className="settings-savebar-actions">
                 <button className="btn-ghost" data-testid="settings-discard" onClick={reset}
-                  disabled={!dirty}>
+                  disabled={!dirty || status==="saving"}>
                   {tr("Negeren", "Discard")}
                 </button>
                 <button
@@ -2186,7 +2330,7 @@ export function Settings({
                     void save();
                   }}
                 >
-                  {status === "saving" ? tr("Opslaan…", "Saving…") : tr("Opslaan", "Save")}
+                  {status === "saving" ? tr("Opslaan…", "Saving…") : verify ? tr("Opnieuw controleren","Check again") : active==="grid" && dirty && !reviewGrid ? tr("Bekijk wijziging","Review change") : tr("Opslaan", "Save")}
                 </button>
               </div>
             )}
@@ -2194,7 +2338,7 @@ export function Settings({
         </div>
       )}
     </section>
-    {active === "overview" && season}
+
     </>
   );
 }

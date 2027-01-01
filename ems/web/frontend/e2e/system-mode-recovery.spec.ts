@@ -29,6 +29,7 @@ test("mode blockade recovery is Dutch and hides config tokens behind Meer", asyn
 
   await page.goto("/");
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("topic-admin").click();
   await page.getByTestId("manage-tab-system").click();
 
   const sentence = page.getByTestId("recovery-mode-sentence");

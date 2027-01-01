@@ -9,7 +9,7 @@ export const en: Strings = {
     insights: "Insights",
     opportunities: "Opportunities",
     car: "Car",
-    manage: "Manage",
+    manage: "Settings",
     activity: "Activity",
     day: "My day",
     chat: "Assistant",

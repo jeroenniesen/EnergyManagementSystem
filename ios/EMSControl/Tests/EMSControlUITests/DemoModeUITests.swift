@@ -17,11 +17,20 @@ final class DemoModeUITests: XCTestCase {
         let topic = app.buttons["guide.topic"].firstMatch
         XCTAssertTrue(topic.waitForExistence(timeout: 6))
         capturePage(app, name: "GuideStart")
-        for page in ["Today", "Your week"] {
+        for page in ["Help", "Today", "Your week"] {
             topic.tap()
             let choice = app.buttons[page].firstMatch
             guard choice.waitForExistence(timeout: 4) else { return XCTFail(page) }
             choice.tap()
+            if page == "Help" {
+                let link = app.buttons.matching(NSPredicate(format: "label IN %@", ["View installation", "Open Tibber settings"])).firstMatch
+                XCTAssertTrue(link.waitForExistence(timeout: 5))
+                for _ in 0..<4 where !link.isHittable { app.swipeUp() }
+                link.tap()
+                XCTAssertTrue(app.buttons["settings.back"].firstMatch.waitForExistence(timeout: 6))
+                app.buttons["Close"].firstMatch.tap()
+                XCTAssertTrue(topic.waitForExistence(timeout: 5))
+            }
             if page == "Your week" {
                 XCTAssertTrue(app.staticTexts["The last seven days"].firstMatch.waitForExistence(timeout: 5))
                 let coverage = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "1/7 days with amounts"))
@@ -45,11 +54,14 @@ final class DemoModeUITests: XCTestCase {
                 review.tap()
                 let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'week.day.'")).firstMatch
                 XCTAssertTrue(day.waitForExistence(timeout: 6))
+                let dayID = day.identifier
                 day.tap()
                 XCTAssertTrue(day.isSelected)
                 XCUIDevice.shared.orientation = .landscapeLeft
-                XCTAssertTrue(day.waitForExistence(timeout: 5))
-                XCTAssertTrue(day.isSelected)
+                // The first accessible bar can change after rotation. Follow the selected date.
+                let sameDay = app.buttons[dayID].firstMatch
+                XCTAssertTrue(sameDay.waitForExistence(timeout: 5))
+                XCTAssertTrue(sameDay.wait(for: \.isSelected, toEqual: true, timeout: 5))
                 let details = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
                 details.name = "WeekReviewLandscape"
                 details.lifetime = .keepAlways
@@ -589,6 +601,67 @@ final class DemoModeUITests: XCTestCase {
     }
 
     @MainActor
+    private func settingsDestination(_ id: String, _ app: XCUIApplication) {
+        let target = app.buttons["settings." + id].firstMatch
+        for _ in 0..<2 where !target.exists && app.buttons["settings.back"].exists {
+            app.buttons["settings.back"].firstMatch.tap()
+        }
+        if !target.waitForExistence(timeout: 1) {
+            let topic = ["overview", "diagnostics"].contains(id) ? "admin" : "home"
+            let button = app.buttons["settings." + topic].firstMatch
+            if !button.isHittable { app.swipeUp() }
+            if button.waitForExistence(timeout: 3) { button.tap() }
+        }
+        XCTAssertTrue(target.waitForExistence(timeout: 5), id)
+    }
+
+    @MainActor
+    func testSettingsDirectoryAcrossPoses() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        let poses: [(String, UIDeviceOrientation, [String])] = [
+            ("Portrait", .portrait, []), ("Landscape", .landscapeLeft, []),
+            ("OpenPortrait", .portrait, ["-UITestDivision","-UITestHorizontal","-UITestFlat"]),
+            ("OpenLandscape", .landscapeLeft, ["-UITestDivision","-UITestFlat"]),
+            ("Book", .landscapeLeft, ["-UITestDivision"]),
+            ("Table", .portrait, ["-UITestDivision","-UITestHorizontal"]),
+            ("Narrow", .portrait, ["-UITestDivision","-UITestNarrowPane"])
+        ]
+        for (pose, orientation, flags) in poses {
+            app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            app.launch()
+            XCUIDevice.shared.orientation = orientation
+            openHomeSettings(app)
+            let home = app.buttons["settings.home"].firstMatch
+            guard home.waitForExistence(timeout: 6) else { return XCTFail(pose + " home") }
+            if !app.buttons["settings.meters"].exists { home.tap() }
+            let grid = app.buttons["settings.meters"].firstMatch
+            guard grid.waitForExistence(timeout: 4) else { return XCTFail(pose + " grid") }
+            grid.tap()
+            let circuit = app.textFields["installation.ev.circuit_a"].firstMatch
+            if !circuit.waitForExistence(timeout: 2) {
+                // In table mode only the lower half contains the editor's scroll view.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.88))
+                    .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.65)))
+            }
+            guard circuit.waitForExistence(timeout: 6) else { return XCTFail(pose + " circuit") }
+            XCTAssertFalse(app.textFields["installation.ev.charger_kw"].exists)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "Settings-" + pose
+            image.lifetime = .keepAlways
+            add(image)
+            app.buttons["settings.back"].firstMatch.tap()
+            let charger = app.buttons["settings.charger"].firstMatch
+            guard charger.waitForExistence(timeout: 4) else { return XCTFail(pose + " charger") }
+            charger.tap()
+            XCTAssertTrue(app.textFields["installation.ev.charger_kw"].waitForExistence(timeout: 5), pose)
+            XCTAssertFalse(circuit.exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testPeblarSetupAcrossPoses() throws {
         defer { XCUIDevice.shared.orientation = .portrait }
         let poses: [[String]] = [["-UITestDivision","-UITestHorizontal"], [], ["-UITestDivision"],
@@ -600,6 +673,7 @@ final class DemoModeUITests: XCTestCase {
             app.launchArguments = ["-UITestingReset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
             app.launch()
             openHomeSettings(app)
+            settingsDestination("house", app)
             app.buttons["settings.house"].tap()
             let addButton = app.buttons["house.add"].firstMatch
             XCTAssertTrue(addButton.waitForExistence(timeout: 6))
@@ -645,6 +719,7 @@ final class DemoModeUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
             app.launch()
             openHomeSettings(app)
+            settingsDestination("house", app)
             let house = app.buttons["settings.house"]
             XCTAssertTrue(house.waitForExistence(timeout: 6))
             house.tap()
@@ -693,7 +768,7 @@ final class DemoModeUITests: XCTestCase {
         app.launch()
         openHomeSettings(app)
         let car = app.buttons["settings.car"]
-        XCTAssertTrue(app.buttons["settings.house"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["settings.home"].waitForExistence(timeout: 6))
         if !car.exists || !car.isHittable {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.86))
             let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.25))
@@ -722,6 +797,7 @@ final class DemoModeUITests: XCTestCase {
         app.terminate()
         app.launch()
         openHomeSettings(app)
+        settingsDestination("house", app)
         let house = app.buttons["settings.house"]
         XCTAssertTrue(house.waitForExistence(timeout: 6))
         house.tap()
@@ -745,6 +821,7 @@ final class DemoModeUITests: XCTestCase {
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
         app.launch()
         openHomeSettings(app)
+        settingsDestination("house", app)
         let house = app.buttons["settings.house"]
         XCTAssertTrue(house.waitForExistence(timeout:8))
         house.tap()
@@ -772,6 +849,7 @@ final class DemoModeUITests: XCTestCase {
         app.launchEnvironment["EMS_UI_DEMO"] = "1"
         app.launch()
         openHomeSettings(app)
+        settingsDestination("house", app)
         let house = app.buttons["settings.house"]
         XCTAssertTrue(house.waitForExistence(timeout:8))
         house.tap()
@@ -815,6 +893,7 @@ final class DemoModeUITests: XCTestCase {
         let settings = app.buttons["dashboard.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
+        settingsDestination("house", app)
         let house = app.buttons["settings.house"]
         XCTAssertTrue(house.waitForExistence(timeout: 5))
         house.tap()
@@ -868,19 +947,21 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["installation.message"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(save.exists)
         // The Settings sheet keeps its own navigation bar after popping a detail.
-        if !app.buttons["settings.meters"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        settingsDestination("meters", app)
         XCTAssertTrue(app.buttons["settings.meters"].waitForExistence(timeout: 3))
         app.buttons["settings.meters"].tap()
         XCTAssertTrue(app.staticTexts["192.0.2.10"].firstMatch.waitForExistence(timeout: 4))
+        settingsDestination("charger", app)
+        app.buttons["settings.charger"].tap()
         let balancing = app.switches["installation.house.charger_load_balancing"].firstMatch
         XCTAssertTrue(balancing.waitForExistence(timeout: 4))
         capturePage(app, name: "Energiemeters")
-        if !app.buttons["settings.solar"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        settingsDestination("solar", app)
         XCTAssertTrue(app.buttons["settings.solar"].waitForExistence(timeout: 3))
         app.buttons["settings.solar"].tap()
         XCTAssertTrue(app.textFields["installation.site.kwp"].waitForExistence(timeout: 4))
         capturePage(app, name: "Zon en locatie")
-        if !app.buttons["settings.notifications"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        settingsDestination("notifications", app)
         let notifications = app.buttons["settings.notifications"]
         if !notifications.exists || !notifications.isHittable { app.swipeUp() }
         notifications.tap()
@@ -897,6 +978,7 @@ final class DemoModeUITests: XCTestCase {
         let settings = app.buttons["dashboard.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
+        settingsDestination("overview", app)
         let overview = app.buttons["settings.overview"]
         XCTAssertTrue(overview.waitForExistence(timeout: 6))
         capturePage(app, name: "Instellingen")
@@ -907,14 +989,14 @@ final class DemoModeUITests: XCTestCase {
         if !diagnosis.isHittable { app.swipeUp() }
         diagnosis.tap()
         XCTAssertTrue(app.buttons["installation.navigate.overview"].waitForExistence(timeout: 4))
-        if !app.buttons["settings.contract"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        settingsDestination("contract", app)
         let contract = app.buttons["settings.contract"]
         if !contract.isHittable { app.swipeUp() }
         contract.tap()
         let fee = app.textFields["installation.grid_fees.export_fee_eur_per_kwh"]
         XCTAssertTrue(fee.waitForExistence(timeout: 5))
         capturePage(app, name: "Energiecontract")
-        if !app.buttons["settings.car"].exists { app.buttons["BackButton"].firstMatch.tap() }
+        settingsDestination("car", app)
         let car = app.buttons["settings.car"]
         if !car.isHittable { app.swipeUp() }
         car.tap()

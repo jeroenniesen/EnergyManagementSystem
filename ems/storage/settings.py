@@ -184,6 +184,16 @@ class SettingsStore:
         await db.commit()
         _log.info("secrets: encrypted %d plaintext secret setting(s) at rest", len(updates))
 
+    async def configured_limits(self) -> list[str]:
+        """Only report which installation limits were set. No credential reads."""
+        async with self._conn() as db:
+            cursor = await db.execute(
+                f"SELECT key FROM {self.table} WHERE key IN "
+                "('control.grid_fuse','control.grid_limit_w','ev.circuit_a','ev.charger_kw',"
+                "'house.charger_load_balancing') ORDER BY key"
+            )
+            return [row[0] for row in await cursor.fetchall()]
+
     async def all(self) -> dict[str, Any]:
         """Every stored key → decoded JSON value. A corrupt row is skipped, not fatal."""
         async with atimed("store.settings.read"):

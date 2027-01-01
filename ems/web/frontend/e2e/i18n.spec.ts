@@ -11,14 +11,14 @@ test.describe("UI language (profile)", () => {
   test("switching to English relabels the app and is saved to the profile", async ({ page, request }) => {
     await page.goto("/#manage/profile");
     await expect(page.getByTestId("profile")).toBeVisible();
-    await expect(page.getByTestId("nav-manage")).toHaveText("Beheer");
+    await expect(page.getByTestId("nav-manage")).toHaveText("Instellingen");
     await expect(page.locator("html")).toHaveAttribute("lang", "nl");
 
     // click (not check): the switch remounts the app, so the old radio never reports checked.
     await page.getByRole("radio", { name: "English" }).click();
-    await expect(page.getByTestId("nav-manage")).toHaveText("Manage");
+    await expect(page.getByTestId("nav-manage")).toHaveText("Settings");
     await expect(page.getByTestId("nav-insights")).toHaveText("Insights");
-    await expect(page.getByTestId("manage-tab-profile")).toHaveText("Profile");
+    await expect(page.getByTestId("manage-panel")).toHaveAccessibleName("Profile");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
 
     const me = await (await request.get("/api/auth")).json();
@@ -28,7 +28,7 @@ test.describe("UI language (profile)", () => {
     // language), yet a reload still comes up English because the profile is adopted.
     expect(await page.evaluate(() => localStorage.getItem("ems.lang"))).not.toBe("en");
     await page.reload();
-    await expect(page.getByTestId("nav-manage")).toHaveText("Manage");
+    await expect(page.getByTestId("nav-manage")).toHaveText("Settings");
 
     // The journey screens follow: Home tiles and Insights read English.
     await page.goto("/#dashboard");

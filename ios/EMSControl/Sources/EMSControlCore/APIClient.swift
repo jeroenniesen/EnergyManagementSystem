@@ -612,9 +612,12 @@ public struct APIClient: Sendable {
             }
         }
         let disabled = response.schema?.first { $0.key == InstallationChoice.export.rawValue }?.disabledOptions
-        return InstallationSettings(values: response.values, defaults: defaults, access: access,
+        return InstallationSettings(values: response.values, defaults: defaults,
+                                    access: access == .admin && response.installation_admin == false
+                                        ? (response.installation_operate == true ? .operate : .readOnly) : access,
                                     disabledExports: disabled ?? [],
-                                    editablePlanKeys: usesDeviceAuthentication ? (response.editable ?? []) : [])
+                                    editablePlanKeys: usesDeviceAuthentication ? (response.editable ?? []) : [],
+                                    configuredLimits: response.configured_limits)
     }
 
     public func fetchInstallationDiagnostics() async throws -> InstallationDiagnostics {
@@ -648,7 +651,7 @@ public struct APIClient: Sendable {
               let changes = settings.changes(for: page, winter: winter), !changes.isEmpty else {
             throw APIClientError.invalidResponse
         }
-        let data = try await sendSettings(changes)
+        let data = try await sendSettings(changes, baseline: settings.limitBaseline(for: page))
         let values = try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
         guard changes.allSatisfy({ values[$0.key] == $0.value }) else { throw APIClientError.invalidResponse }
         // A fuse preset also changes the server's watt limit.
@@ -665,10 +668,15 @@ public struct APIClient: Sendable {
         _ = try await sendSettings(changes)
     }
 
-    private func sendSettings(_ changes: [String: JSONValue]) async throws -> Data {
+    private func sendSettings(_ changes: [String: JSONValue],
+                              baseline: [String: JSONValue]? = nil) async throws -> Data {
         var request = URLRequest(url: baseURL.appending(path: "api/settings"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let baseline {
+            let header = String(decoding: try JSONEncoder().encode(baseline), as: UTF8.self)
+            request.setValue(header, forHTTPHeaderField: "X-EMS-Expected-Limits")
+        }
         request.httpBody = try JSONEncoder().encode(changes)
         return try await send(request)
     }
@@ -954,6 +962,9 @@ private struct InstallationEnvelope: Decodable {
             case disabledOptions = "disabled_options"
         }
     }
+    let configured_limits: [String]?
+    let installation_admin: Bool?
+    let installation_operate: Bool?
     let editable: [String]?
     let schema: [Field]?
     let values: [String: JSONValue]

@@ -9,7 +9,7 @@ export const nl = {
     insights: "Inzichten",
     opportunities: "Kansen",
     car: "Auto",
-    manage: "Beheer",
+    manage: "Instellingen",
     activity: "Activiteit",
     day: "Mijn dag",
     chat: "Assistent",

@@ -12,17 +12,82 @@ struct SettingsView: View {
     @State private var showsPairingScanner = false
     @State private var scannerUnavailable = false
     @State private var session = InstallationSession()
+    private enum Area: String, CaseIterable {
+        case home, battery, car, contract, notifications, away, personal, admin
+        var page: InstallationPage? {
+            switch self {
+            case .battery: .battery
+            case .car: .car
+            case .contract: .contract
+            case .notifications: .notifications
+            default: nil
+            }
+        }
+        var title: String {
+            switch self {
+            case .home: goalText("Mijn huis","My home")
+            case .battery: goalText("Thuisaccu","Home battery")
+            case .car: goalText("Auto en laden","Car and charging")
+            case .contract: goalText("Energiecontract","Energy contract")
+            case .notifications: goalText("Meldingen","Notifications")
+            case .away: goalText("Vakantie","Away")
+            case .personal: goalText("Persoonlijk","Personal")
+            case .admin: goalText("Beheer","Management")
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .home: "house"
+            case .away: "suitcase"
+            case .personal: "person.crop.circle"
+            case .admin: "lock"
+            default: page?.symbol ?? "gear"
+            }
+        }
+        var keywords: String {
+            switch self {
+            case .home: "p1 homewizard 16a 16 a laadgroep laadpaal hoofdzekering grid meters charger peblar joulo zon solar panelen load balancing toevoegen"
+            case .car: "tesla tibber slim laden smart charging accustand advies vertrek soc"
+            case .battery: "elke nacht vol strategie reserve winter indevolt battery charge"
+            case .notifications: "push relay stil test alerts"
+            case .contract: "tibber leverancier stroomprijs prices gas tariffs"
+            case .personal: "taal language privacy support uitloggen kleur illustraties"
+            case .admin: "koppelen pairing qr status diagnose connection systeem logboek toegang"
+            case .away: "weg vakantie holiday"
+            }
+        }
+        init(_ page: InstallationPage) {
+            switch page {
+            case .battery: self = .battery
+            case .car: self = .car
+            case .contract: self = .contract
+            case .notifications: self = .notifications
+            case .overview, .diagnostics: self = .admin
+            default: self = .home
+            }
+        }
+    }
+
     @State private var selected: InstallationPage?
+    @State private var area: Area?
+    @State private var search = ""
+    @State private var pending: Area?
+    @State private var discardToNavigate = false
+    @State private var vacation = VacationDraft()
+
     @State private var confirmDiscard = false
     @State private var showHouse = false
 
     /// When false (connection screen), hide the sign-out action — there is nothing to forget.
     var showsSignOut: Bool = true
+    private let deviceOnly: Bool
 
     init(showsSignOut: Bool = true, initialPage: InstallationPage? = nil, openHouse: Bool = false) {
         _showHouse = State(initialValue: openHouse)
         self.showsSignOut = showsSignOut
+        deviceOnly = !showsSignOut && initialPage == nil && !openHouse
         _selected = State(initialValue: initialPage)
+        _area = State(initialValue: initialPage.map(Area.init))
     }
 
     private var theme: EMSTheme {
@@ -35,29 +100,22 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            DuoViewport(supportsColumns: showsSignOut, supportsTabletop: false) { layout in
-                let columns = layout.columns
-                // Keep the list in the same position in the view tree across folds.
-                HStack(spacing: columns?.gap ?? 0) {
-                    settingsList(split: columns != nil)
-                        .frame(width: columns?.leading)
-                    if let columns {
-                        InstallationView(page: selected ?? .overview, session: session, split: true, navigate: { self.selected = $0 })
-                            .id(selected ?? .overview)
-                            .frame(width: columns.trailing)
+            DuoViewport(supportsColumns: !deviceOnly, supportsTabletop: !deviceOnly) { layout in
+                if deviceOnly {
+                    deviceSettings
+                } else if let columns = layout.columns {
+                    columns.arrange { directory(split: true) } trailing: { detail(split: true) }
+                } else if let table = layout.table {
+                    table.arrange { directory(split: true) } lower: { detail(split: true) }
+                } else if case .portrait = layout {
+                    HStack(spacing: 0) {
+                        directory(split: true).frame(maxWidth: 290)
+                        detail(split: true)
                     }
-                }
-                .navigationDestination(isPresented: Binding(
-                    get: { selected != nil && columns == nil },
-                    set: { if !$0 && columns == nil { selected = nil } }
-                )) {
-                    if let destination = selected {
-                        DuoViewport(supportsColumns: false) { _ in
-                            InstallationView(page: destination, session: session, split: false, navigate: { self.selected = $0 })
-                        }
-                        .navigationTitle(destination.title)
-                        .navigationBarTitleDisplayMode(.inline)
-                    }
+                } else if area != nil {
+                    detail(split: false)
+                } else {
+                    directory(split: false)
                 }
             }
             .background(themeColor(theme.background))
@@ -66,12 +124,23 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") {
-                        if session.dirty { confirmDiscard = true } else { dismiss() }
-                    }.labelStyle(.iconOnly).disabled(session.saving)
+                        if session.dirty || vacation.dirty { confirmDiscard = true } else { dismiss() }
+                    }.labelStyle(.iconOnly).disabled(session.saving || vacation.saving)
                 }
             }
             .confirmationDialog("Discard unsaved changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard changes", role: .destructive) { dismiss() }
+                Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog("Discard unsaved changes?", isPresented: $discardToNavigate, titleVisibility: .visible) {
+                Button("Discard changes", role: .destructive) {
+                    for page in InstallationPage.allCases where session.data?.dirty(page) == true {
+                        session.data?.discard(page)
+                        session.messages[page] = nil
+                    }
+                    vacation = VacationDraft()
+                    switchArea(pending)
+                }
                 Button("Cancel", role: .cancel) {}
             }
             .sheet(isPresented: $showsPairingScanner) {
@@ -99,17 +168,22 @@ struct SettingsView: View {
                 )
             }
         }
-        .fullScreenCover(isPresented: $showHouse) {
+        .fullScreenCover(isPresented: $showHouse, onDismiss: {
+            if session.data?.dirty(.battery) == true { switchArea(.battery) }
+        }) {
             HouseView(session: session)
         }
-        .interactiveDismissDisabled(session.dirty || session.saving)
+        .interactiveDismissDisabled(session.dirty || session.saving || vacation.dirty || vacation.saving)
         .task(id: dashboardStore.connectionRevision) {
-            if showsSignOut { await session.load(dashboardStore) }
+            // A cover or rotation can restart this task for the very same connection.
+            if session.revision == dashboardStore.connectionRevision, session.data != nil { return }
+            vacation = VacationDraft()
+            if !deviceOnly { await session.load(dashboardStore) }
         }
     }
 
     private func installationRow(_ page: InstallationPage, split: Bool) -> some View {
-        let current = split && (selected ?? .overview) == page
+        let current = split && selected == page
         return Button {
             selected = page
         } label: {
@@ -150,6 +224,11 @@ struct SettingsView: View {
             }
         case .battery:
             if let reserve = data.value(.minimum) { Text("Minimum reserve: \(reserve.formatted())%") }
+        case .meters:
+            if let amps = data.numbers[.circuit] {
+                Text(goalText("Laadgroep","Circuit") + " · " + (amps > 0 ? amps.formatted() + " A" : goalText("Onbekend","Unknown")))
+            }
+        case .charger: Text(goalText("Laadvermogen en load balancing","Power and load balancing"))
         case .contract: Text(verbatim: data.supplierTitle)
         case .car:
             if let soc = dashboardStore.snapshot?.carPlan.soc, soc.stale == false, let level = soc.socPct {
@@ -161,8 +240,174 @@ struct SettingsView: View {
         }
     }
 
-    private func settingsList(split: Bool) -> some View {
+
+    private func switchArea(_ next: Area?) {
+        area = next
+        selected = next?.page
+    }
+
+    private func open(_ next: Area?) {
+        guard !session.saving, !vacation.saving else { return }
+        if session.dirty || vacation.dirty {
+            pending = next
+            discardToNavigate = true
+        } else {
+            switchArea(next)
+        }
+    }
+
+    private func directory(split: Bool) -> some View {
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = q.split(whereSeparator: { $0.isWhitespace })
+        let rows = Area.allCases.filter { item in
+            let terms = item.title + " " + item.keywords
+            return words.allSatisfy { terms.localizedCaseInsensitiveContains(String($0)) }
+        }
+        return List {
+            TextField(goalText("Zoek een instelling","Search settings"), text: $search)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .accessibilityIdentifier("settings.search")
+            if rows.isEmpty { Text(goalText("Geen instellingen gevonden","No settings found")) }
+            topicGroup(goalText("Energie","Energy"), rows.filter { [.home,.battery,.car,.contract].contains($0) }, split)
+            topicGroup(goalText("Dagelijks","Everyday"), rows.filter { [.notifications,.away,.personal].contains($0) }, split)
+            topicGroup(goalText("Systeem","System"), rows.filter { $0 == .admin }, split)
+        }
+        .listStyle(.insetGrouped).scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .tint(themeColor(theme.accent))
+    }
+
+    @ViewBuilder private func topicGroup(_ title: String, _ rows: [Area], _ split: Bool) -> some View {
+        if !rows.isEmpty {
+            Section {
+                ForEach(rows, id: \.self) { item in
+                    let current = split && (area ?? .home) == item
+                    Button { open(item) } label: {
+                        HStack {
+                            Label {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(item.title).foregroundStyle(.primary)
+                                    if item == .home {
+                                        Text(goalText("Laadgroep, laadpaal en meters","Circuit, charger and meters"))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    } else if let page = item.page, let data = session.data {
+                                        subtitle(page, data).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            } icon: { Image(systemName: item.symbol) }
+                            Spacer(minLength: 3)
+                            if current || !split {
+                                Image(systemName: current ? "checkmark" : "chevron.right").font(.footnote)
+                            }
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("settings." + item.rawValue)
+                    .accessibilityAddTraits(current ? .isSelected : [])
+                    .listRowBackground(current ? themeColor(theme.accent).opacity(0.13) : themeColor(theme.panel))
+                }
+            } header: { Text(title) }
+        }
+    }
+
+    private func detail(split: Bool) -> some View {
+        let current = area ?? .home
+        let child = selected != current.page
+        return VStack(alignment: .leading, spacing: 0) {
+            if child || !split {
+                Button {
+                    if child { open(current) } else { open(nil) }
+                } label: {
+                    Label(child ? current.title : goalText("Instellingen","Settings"), systemImage: "chevron.left")
+                }.frame(minHeight: 44).padding(.horizontal)
+                .accessibilityIdentifier("settings.back")
+                .disabled(session.saving || vacation.saving)
+            }
+            if let selected {
+                InstallationView(page: selected, session: session, split: true, navigate: { page in
+                    if !session.dirty && !session.saving { self.selected = page }
+                }).id(selected)
+            } else {
+                List {
+                    if current == .home { homeRows }
+                    if current == .admin {
+                        serverRows
+                        Section("Management") {
+                            installationRow(.overview, split: false)
+                            installationRow(.diagnostics, split: false)
+                            webSettings("admin")
+                        }
+                        remoteRows
+                    }
+                    if current == .personal {
+                        Section { layoutLink }
+                        personalRows
+                    }
+                    if current == .away {
+                        if !isDemo, let lanClient = dashboardStore.lanClient {
+                            VacationSection(client: lanClient, draft: vacation)
+                        } else {
+                            Text(goalText("Meld je thuis aan bij EMS om je vakantie in te stellen.",
+                                          "Sign in to EMS at home to set up a vacation."))
+                        }
+                    }
+                }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
+            }
+        }.tint(themeColor(theme.accent))
+    }
+
+    @ViewBuilder private func webSettings(_ path: String) -> some View {
+        if let client = dashboardStore.installationReadClient,
+           let url = installationWebLink(client.baseURL, fragment: "manage/settings/" + path) {
+            Link(destination: url) { Label("Open settings in browser", systemImage: "safari") }
+        }
+    }
+
+    private var layoutLink: some View {
+        Button { showHouse = true } label: {
+            Label(goalText("Indeling en apparaten","Layout and devices"), systemImage: "house")
+        }.accessibilityIdentifier("settings.house")
+    }
+
+    @ViewBuilder private var homeRows: some View {
+        Section {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(Area.home.title).font(.title2.bold())
+                    connectionStatus.font(.caption)
+                }
+                Spacer()
+                if let image = EnergyHomeView.illustration(at: Date(), sky: nil) {
+                    ArtImage(image: image).frame(maxWidth: 136, maxHeight: 90)
+                }
+            }
+        }.listRowBackground(themeColor(theme.secondaryPanel))
+        Section {
+            installationRow(.meters, split: false)
+            installationRow(.charger, split: false)
+            installationRow(.solar, split: false)
+            layoutLink
+        } footer: {
+            Text(goalText("Voeg hier een meter of apparaat toe en beheer de koppeling met Peblar.",
+                          "Add meters or devices and manage the Peblar connection under Layout and devices."))
+        }
+    }
+
+    private var deviceSettings: some View {
         List {
+            serverRows
+            remoteRows
+            if !isDemo, let lanClient = dashboardStore.lanClient {
+                VacationSection(client: lanClient, draft: vacation)
+            }
+            PushSettingsSection(hasLANLogin: !isDemo && dashboardStore.lanClient != nil,
+                                    isPaired: !isDemo && dashboardStore.isRemotelyPaired)
+                .listRowBackground(themeColor(theme.panel))
+
+            personalRows
+        }.scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder private var serverRows: some View {
             Section {
                 HStack(alignment: .top, spacing: 14) {
                     Image(systemName: isDemo ? "play.rectangle" : "house.fill")
@@ -188,25 +433,8 @@ struct SettingsView: View {
             }
             .listRowBackground(themeColor(theme.secondaryPanel))
 
-            if showsSignOut {
-                Section("My installation") {
-                    Button { showHouse = true } label: {
-                        Label(goalText("Mijn huis", "My home"), systemImage: "house")
-                    }
-                    .accessibilityIdentifier("settings.house")
-                    ForEach([InstallationPage.overview, .battery, .meters, .solar, .contract], id: \.self) { page in
-                        installationRow(page, split: split)
-                    }
-                }
-                Section("Personal") {
-                    installationRow(.car, split: split)
-                    installationRow(.notifications, split: split)
-                }
-                Section("Management") {
-                    installationRow(.diagnostics, split: split)
-                }
-            }
-
+    }
+    @ViewBuilder private var remoteRows: some View {
             Section("Remote access") {
                 LabeledContent {
                     Text(dashboardStore.isRemotelyPaired ? LocalizedStringKey("Paired") : "Unpaired")
@@ -245,17 +473,8 @@ struct SettingsView: View {
             }
             .listRowBackground(themeColor(theme.panel))
 
-            if !showsSignOut {
-                PushSettingsSection(hasLANLogin: !isDemo && dashboardStore.lanClient != nil,
-                                    isPaired: !isDemo && dashboardStore.isRemotelyPaired)
-                    .listRowBackground(themeColor(theme.panel))
-            }
-
-            if !isDemo, let lanClient = dashboardStore.lanClient {
-                VacationSection(client: lanClient)
-                    .listRowBackground(themeColor(theme.panel))
-            }
-
+    }
+    @ViewBuilder private var personalRows: some View {
             Section("Appearance") {
                 Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
                     Label("App language and iOS settings", systemImage: "globe")
@@ -300,10 +519,6 @@ struct SettingsView: View {
                 }
                 .listRowBackground(themeColor(theme.panel))
             }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .tint(themeColor(theme.accent))
     }
 
     @ViewBuilder private var connectionStatus: some View {
@@ -322,35 +537,43 @@ struct SettingsView: View {
 /// Homeowner review gap 3: vacation mode. EMS plans for the always-on load only while you are away
 /// and, by default, gives no charging advice for the car (it never controls the car). Saved with
 /// the LAN login, like the Car tab's settings.
+@Observable private final class VacationDraft {
+    var enabled = false
+    var start = Calendar.current.startOfDay(for: Date())
+    var end = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
+    var pauseCar = true
+    var loaded = false
+    var saving = false
+    var message: LocalizedStringKey?
+
+    var original: [String] = []
+    var snapshot: [String] { [String(enabled), String(start.timeIntervalSince1970), String(end.timeIntervalSince1970), String(pauseCar)] }
+    var dirty: Bool { loaded && snapshot != original }
+}
+
 private struct VacationSection: View {
     let client: APIClient
-    @State private var enabled = false
-    @State private var start = Calendar.current.startOfDay(for: Date())
-    @State private var end = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
-    @State private var pauseCar = true
-    @State private var loaded = false
-    @State private var saving = false
-    @State private var message: LocalizedStringKey?
-
+    @Bindable var draft: VacationDraft
     var body: some View {
         Section {
-            Toggle("away.toggle", isOn: $enabled)
-            if enabled {
-                DatePicker("away.from", selection: $start, displayedComponents: .date)
-                DatePicker("away.until", selection: $end, in: start..., displayedComponents: .date)
-                Toggle("away.pauseCar", isOn: $pauseCar)
+            Toggle("away.toggle", isOn: $draft.enabled)
+            if draft.enabled {
+                DatePicker("away.from", selection: $draft.start, displayedComponents: .date)
+                DatePicker("away.until", selection: $draft.end, in: draft.start..., displayedComponents: .date)
+                Toggle("away.pauseCar", isOn: $draft.pauseCar)
             }
             Button("away.save") { Task { await save() } }
-                .disabled(!loaded || saving)
+                .disabled(!draft.loaded || draft.saving)
         } header: {
             Text("away.title")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 Text("away.hint")
-                if let message { Text(message) }
+                if let message = draft.message { Text(message) }
             }
         }
-        .task { await load() }
+        .disabled(!draft.loaded || draft.saving)
+        .task { if !draft.loaded { await load() } }
     }
 
     private static let dayFormat: DateFormatter = {
@@ -365,29 +588,31 @@ private struct VacationSection: View {
         guard let values = try? await client.fetchSettings() else { return }
         if let s = values["away.start"]?.string.flatMap(Self.dayFormat.date(from:)),
            let e = values["away.end"]?.string.flatMap(Self.dayFormat.date(from:)) {
-            start = s
-            end = e
-            enabled = e >= Calendar.current.startOfDay(for: Date())
+            draft.start = s
+            draft.end = e
+            draft.enabled = e >= Calendar.current.startOfDay(for: Date())
         }
-        if case let .bool(pause)? = values["away.pause_car_advice"] { pauseCar = pause }
-        loaded = true
+        if case let .bool(pause)? = values["away.pause_car_advice"] { draft.pauseCar = pause }
+        draft.original = draft.snapshot
+        draft.loaded = true
     }
 
     private func save() async {
-        saving = true
-        defer { saving = false }
-        let changes: [String: JSONValue] = enabled
-            ? ["away.start": .string(Self.dayFormat.string(from: start)),
-               "away.end": .string(Self.dayFormat.string(from: max(start, end))),
-               "away.pause_car_advice": .bool(pauseCar)]
+        draft.saving = true
+        defer { draft.saving = false }
+        let changes: [String: JSONValue] = draft.enabled
+            ? ["away.start": .string(Self.dayFormat.string(from: draft.start)),
+               "away.end": .string(Self.dayFormat.string(from: max(draft.start, draft.end))),
+               "away.pause_car_advice": .bool(draft.pauseCar)]
             : ["away.start": .string(""), "away.end": .string("")]
         do {
             try await client.postSettings(changes)
-            message = "away.saved"
+            draft.original = draft.snapshot
+            draft.message = "away.saved"
         } catch APIClientError.httpStatus(422) {
-            message = "away.invalid"
+            draft.message = "away.invalid"
         } catch {
-            message = "away.failed"
+            draft.message = "away.failed"
         }
     }
 }

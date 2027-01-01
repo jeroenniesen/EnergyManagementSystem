@@ -1,7 +1,6 @@
 // Activity shares the audit route so saved links and keyboard navigation keep working.
-import { useRef, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
-import { Icon, type IconName } from "./icons";
 import { AuditView } from "./AuditView";
 import { GoLive } from "./GoLive";
 import { localized, useI18n } from "./i18n";
@@ -16,24 +15,11 @@ import { SystemView } from "./System";
 // "setup" (Inrichten) joined Manage in the five-item nav (UX review PR 8); its hash stays #setup.
 export type ManageTab = "settings" | "setup" | "golive" | "system" | "audit" | "profile";
 
-const tabIcons: Record<ManageTab, IconName> = {
-  settings: "sliders", setup: "check", golive: "bolt", system: "grid", audit: "activity", profile: "home",
-};
-
-const TABS: { key: ManageTab; testid: string }[] = [
-  { key: "settings", testid: "manage-tab-settings" },
-  { key: "setup", testid: "manage-tab-setup" },
-  { key: "golive", testid: "manage-tab-golive" },
-  { key: "system", testid: "manage-tab-system" },
-  { key: "audit", testid: "manage-tab-audit" },
-  { key: "profile", testid: "manage-tab-profile" },
-];
-
 export function Manage({
   tab,
   onTab,
   onSettingsSaved,
-  settingsSection,
+  guard, settingsSection,
   settingsRevision = 0,
   canOperate = true,
   isAdmin = false,
@@ -49,6 +35,7 @@ export function Manage({
   onTab: (t: ManageTab, section?: string) => void;
   onSettingsSaved?: (values: Record<string, number | boolean | string>) => void;
   // Which Settings section to open on mount — threaded straight to Settings' `initialSection`.
+  guard: React.MutableRefObject<null | ((hash: string) => boolean)>;
   settingsSection?: string;
   /** Bumped by App after the strategy card saves, so Settings re-reads strategy.mode. */
   settingsRevision?: number;
@@ -66,62 +53,18 @@ export function Manage({
   strategy?: ReactNode;
 }) {
   const { s } = useI18n();
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const idx = Math.max(0, TABS.findIndex((t) => t.key === tab));
-
-  // Arrow keys move through the sub-nav like a native tablist (mirrors StrategyCard's segmented
-  // control onKeyDown — roving tabindex, wraps around).
-  function onKeyDown(e: React.KeyboardEvent) {
-    const fwd = e.key === "ArrowRight" || e.key === "ArrowDown";
-    const back = e.key === "ArrowLeft" || e.key === "ArrowUp";
-    if (!fwd && !back) return;
-    e.preventDefault();
-    const next = (idx + (fwd ? 1 : -1) + TABS.length) % TABS.length;
-    onTab(TABS[next].key);
-    refs.current[next]?.focus();
-  }
-
   return (
     <section className="manage-workspace" data-testid="manage">
-      <nav
-        className="manage-subnav glass-bar"
-        role="tablist"
-        aria-label={s.manage.aria}
-        onKeyDown={onKeyDown}
-      >
-        {TABS.map((t, i) => (
-          <button
-            key={t.key}
-            ref={(el) => {
-              refs.current[i] = el;
-            }}
-            type="button"
-            role="tab"
-            id={`manage-tab-${t.key}`}
-            aria-controls={`manage-panel-${t.key}`}
-            className={`manage-tab${tab === t.key ? " active" : ""}`}
-            aria-selected={tab === t.key}
-            tabIndex={tab === t.key ? 0 : -1}
-            data-testid={t.testid}
-            onClick={() => onTab(t.key)}
-          >
-            <Icon name={tabIcons[t.key]} />{s.manage[t.key]}
-          </button>
-        ))}
-      </nav>
-      {/* One surface at a time; each is the exact same component the old top-level views mounted.
-          SystemView's model-health action lines (B-37/production feedback) need to jump to another
-          Manage sub-tab — `onTab` is already threaded in from App for the sub-nav above, so it's
-          reused as-is (no App.tsx change needed) rather than adding a second navigation prop. */}
-      <div
-        className="manage-panel"
-        role="tabpanel"
-        id={`manage-panel-${tab}`}
-        aria-labelledby={`manage-tab-${tab}`}
-        data-testid="manage-panel"
-      >
+      {tab !== "settings" && (
+        <button type="button" className="btn-ghost" data-testid="manage-tab-settings"
+          onClick={() => onTab("settings", tab === "profile" ? "personal" : "admin")}>
+          ‹ {s.manage.settings}
+        </button>
+      )}
+      <div className="manage-panel" role="region" aria-label={s.manage[tab]} data-testid="manage-panel">
         {tab === "settings" && (
           <Settings
+            guard={guard} openTab={onTab}
             revision={settingsRevision}
             strategy={strategy}
             onSaved={onSettingsSaved}

@@ -216,7 +216,7 @@ function reviewText(k: string) {
     )[k] || k
   );
 }
-function HousePreview(){
+export function HousePreview(){
   const value=useArt()
   return artValues(value)?<PersonalHouse value={value}/>:<img src={house} alt="" />
 }

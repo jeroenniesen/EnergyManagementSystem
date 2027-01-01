@@ -25,6 +25,7 @@ test.use({ launchOptions: { args: [`--host-resolver-rules=MAP ${LAN_HOST} 127.0.
 async function openAccess(page: Page, base = "") {
   await page.goto(`${base}/`);
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("topic-admin").click();
   await page.getByTestId("group-remote").click();
 }
 
@@ -185,11 +186,12 @@ test("Profile points to Settings → Remote access", async ({ page, request }) =
   });
   await page.goto("/");
   await page.getByTestId("nav-manage").click();
+  await page.getByTestId("topic-personal").click();
   await page.getByTestId("manage-tab-profile").click();
   await expect(page.locator("#ios-pairing-title")).toHaveCount(0); // no QR in Profile any more
   await page.getByTestId("profile-remote-link").click();
   await expect(page).toHaveURL(/#manage\/settings\/remote$/);
-  await expect(page.getByTestId("group-remote")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("topic-admin")).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("lan-pairing")).toBeVisible(); // not paired through the relay yet
   await expect(page.getByTestId("remote-relay-link")).toHaveAttribute("href", "https://relay.example.test/");
 });

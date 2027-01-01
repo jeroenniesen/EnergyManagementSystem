@@ -244,6 +244,7 @@ from ems.web import battery_options as options
 from ems.web import goal_progress as progress
 from ems.web.authz import (
     OPERATE_PATHS,
+    USER_SETTINGS_KEYS,
     Tier,
     effective_rank,
     is_exempt,
@@ -7134,12 +7135,22 @@ def create_app(
         return await _commit_settings_update(clean, request, preferences_only=True)
 
     @app.get("/api/settings")
-    def get_settings(request: Request) -> dict:
+    async def get_settings(request: Request) -> dict:
         # The UI renders a form from `schema` and fills it from `values` (effective config).
         # Secrets are masked (a parallel "<key>.__set" flag tells the UI whether one is stored).
         schema = saldering.net_metering_disabled(
             schema_json(dev_mode), _now_utc().astimezone(site_tz).date())
         response = {"schema": schema, "values": public_values(settings_cache)}
+        # Match the write gate, including legacy single-owner installations.
+        principal = request.scope.get("auth_principal")
+        rank = int(Tier.ADMIN) if principal is None else effective_rank(
+            principal.role, principal.kind, principal.token_tier,
+        )
+        response["installation_admin"] = rank >= int(Tier.ADMIN)
+        response["installation_operate"] = rank >= int(Tier.OPERATE)
+        response["user_settings"] = sorted(USER_SETTINGS_KEYS) if rank >= int(Tier.OPERATE) else []
+        if settings_store is not None:
+            response["configured_limits"] = await settings_store.configured_limits()
         if preferences := _phone_preferences(request):
             response["editable"] = preferences["editable"]
         return response
@@ -7279,6 +7290,22 @@ def create_app(
                 )
             except SettingsConflict:
                 return JSONResponse({"detail": "plan changed"}, status_code=409)
+        elif request.headers.get("X-EMS-Expected-Limits") and not preferences_only:
+            # Optional for older clients. Compare only physical limits, never arbitrary keys.
+            allowed = {"control.grid_fuse", "control.grid_limit_w", "ev.circuit_a",
+                       "ev.charger_kw", "house.charger_load_balancing"}
+            try:
+                baseline = json.loads(request.headers["X-EMS-Expected-Limits"])
+                if (not isinstance(baseline, dict) or not clean.keys() <= baseline.keys() <= allowed
+                        or not all(v is None or isinstance(v, (str, int, float))
+                                   for v in baseline.values())):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                return JSONResponse({"detail": "invalid limit baseline"}, status_code=422)
+            try:
+                await settings_store.set_many(clean, expected=baseline)
+            except SettingsConflict:
+                return JSONResponse({"detail": "limits_changed"}, status_code=409)
         else:
             await settings_store.set_many(clean)
         if go_live_lift and override_store is not None:
