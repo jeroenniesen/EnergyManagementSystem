@@ -296,6 +296,14 @@ class Updater:
             result = "installed" if phase == "committed" else "rolled_back"
             with db:
                 db.execute("UPDATE updates SET phase='idle',result=?", (result,))
+        elif health == "stopped":
+            # reconcile() verified the exact container is no longer running.
+            # An operator stop releases maintenance, never selects the old data or
+            # marks the new build healthy. Do not unlock an active trial/rollback.
+            with db:
+                db.execute("""UPDATE updates SET phase='idle',result='stopped_unverified',
+                              revision=revision+1 WHERE phase IN ('committed','returning')
+                              AND (SELECT desired FROM controller)='stopped'""")
         elif health in ("degraded", "start_limit"):
             with db:
                 db.execute("UPDATE updates SET result='recovery_required'")

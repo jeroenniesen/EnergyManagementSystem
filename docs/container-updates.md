@@ -21,9 +21,9 @@ uv pip install --python "$verifier" --require-hashes -r tools/updates/requiremen
 "$verifier" scripts/pilot-updates.py
 ```
 
-The test builds two distinct local images of the same Core version and generates
+The test builds three distinct local images of the same Core version and generates
 disposable keys for four TUF roles. It never uses live data, credentials or devices.
-Both Core containers and the trial worker use Docker's networkless profile.
+The Core containers and the trial worker use Docker's networkless profile.
 
 1. Approve a signed descriptor with a deliberate package version mismatch. The
    reader must exit, the original container must become healthy again, and the
@@ -32,7 +32,14 @@ Both Core containers and the trial worker use Docker's networkless profile.
    Check the offline trial, reconstruct the manager from its journal immediately
    after the commit, and confirm the candidate becomes healthy with the previous
    container stopped. A marker on the data volume must survive both tests.
-3. Remove only the test resources. The test simulates a manager restart. A physical
+3. Approve an image that passes the import probe but exits on real startup.
+   Check the start limit, explicit operator stop, maintenance unlock and
+   verified encrypted export from the stopped installation. The installed
+   sequence must remain unchanged after the stop.
+4. Export from the failed build and restore to a fresh enrollment on the same
+   Engine using the compatible working build. Verify the replacement reaches
+   readiness while the failed Core stays stopped.
+5. Remove only the test resources. The test simulates a manager restart. A physical
    power cut, cross-version database migration on hardware and a production registry
    transfer still need separate qualification.
 
@@ -123,9 +130,16 @@ ID and data generation together in SQLite. After commit the Supervisor only retr
 the new generation. Restoring old credentials or dropping newer measurements
 automatically would be unsafe. `recovery_required` needs operator intervention.
 
+If startup fails in `committed` or `returning`, use the
+[local recovery page](container-recovery.md) to request a stop with the Supervisor
+running. Once the exact container is confirmed stopped, status becomes `idle`
+with `stopped_unverified`. Export the data before further work. A data restore
+uses the current image. If that image cannot boot, restore on a fresh trusted
+compatible pilot instead. A running trial or unverified container blocks this
+procedure. There is no post-commit executable downgrade command.
+
 The stopped prior volume is the local rollback copy. It is not a portable backup.
 Previous images, stopped containers and failed trial volumes can contain sensitive
 data and consume disk. Retain them under the same access controls and review
-them before manual cleanup. Off-host encrypted recovery and retention policy,
-a recovery interface independent of Core, and qualification under real power
-loss are phase 76 work. Leave unattended installation disabled.
+them before manual cleanup. Retention is manual. Actual power-loss and physical replacement tests are still required.
+Leave unattended installation disabled.

@@ -440,3 +440,53 @@ def test_reused_sequence_after_error_cannot_change_release(update_site, monkeypa
     refresh()
     assert updates.public(db)["result"] == "outdated_metadata"
     assert updates.public(db)["available"] is None
+
+
+def test_restore_stale_or_running_never_switches(pilot, monkeypatch, tmp_path):
+    from ems.supervisor import recovery
+
+    home, engine, db, manager = pilot
+    monkeypatch.setattr(container, "runtime", lambda h: manager.adapter)
+    assert manager.tick(db) == "stopped"
+    with recovery.maintenance(home) as (_, _, cid, revision):
+        assert container.Manager(manager.adapter, home).tick(db) == "maintenance"
+    with pytest.raises(Blocked, match="stale_restore"):
+        recovery.restore(
+            home, tmp_path / "unused", bytes(32), {"cid": cid, "revision": revision + 1}
+        )
+    container.command(home, "start")
+    with pytest.raises(Blocked, match="stop_first"):
+        recovery.preview(home, tmp_path / "unused", bytes(32))
+    assert db.execute("SELECT cid FROM controller").fetchone()[0] == cid
+    assert not engine.starts
+
+
+@pytest.mark.parametrize("phase", ["returning", "committed", "trial", "rollback", "draining"])
+def test_operator_stop_clears_only_post_switch_states(pilot, monkeypatch, phase):
+    from ems.supervisor import recovery, recovery_server, updates
+
+    home, engine, db, manager = pilot
+    (home / "updates").mkdir()
+    monkeypatch.setattr(container, "runtime", lambda h: manager.adapter)
+    with db:
+        db.execute("UPDATE controller SET desired='running'")
+        db.execute("UPDATE updates SET phase=?, installed=5, previous='{}'", (phase,))
+    updater = updates.Updater(home)
+    updater.observed(db, "stopped")
+    assert updates.state(db)["phase"] == phase
+    if phase in ("returning", "committed"):
+        assert recovery_server.report(home)["can_stop"]
+        container.command(home, "stop")
+        updater.observed(db, manager.reconcile(db))
+        assert updates.state(db)["result"] == "stopped_unverified"
+        with recovery.maintenance(home):
+            assert updates.state(db)["phase"] == "idle"
+    else:
+        with pytest.raises(Blocked):
+            container.command(home, "stop")
+        with pytest.raises(Blocked):
+            with recovery.maintenance(home):
+                pytest.fail("active trial")
+    assert updates.state(db)["installed"] == 5
+    assert updates.state(db)["previous"] == "{}"
+    assert engine.starts == 0

@@ -129,12 +129,31 @@ class Manager(Supervisor):
     def __init__(self, adapter: Docker, home: Path | None = None):
         super().__init__()
         self.adapter = adapter
+        self.home = home
         self.updater = updates.Updater(home) if home and (home / "updates").exists() else None
         self.boot = ""
         self.healthy_since: float | None = None
         self.next_lease = 0.0
 
     def tick(self, db: sqlite3.Connection) -> str:
+        if self.home is None:
+            return self._tick(db)
+        try:
+            fd = lock(self.home / "maintenance.lock")
+        except BlockingIOError:
+            return "maintenance"
+        try:
+            previous = self.adapter.install.key
+            updates.active(db, self.adapter)
+            if self.adapter.install.key != previous:
+                self.boot = ""
+                self.healthy_since = None
+                self.next_lease = 0.0
+            return self._tick(db)
+        finally:
+            os.close(fd)
+
+    def _tick(self, db: sqlite3.Connection) -> str:
         try:
             update = self.updater
             if update and updates.state(db)["phase"] in updates.BUSY:

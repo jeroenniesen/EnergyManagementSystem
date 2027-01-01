@@ -60,7 +60,20 @@ def trial(home: Path, engine: Engine, image: str, profile: str) -> None:
         command(home, "start")
         wait_for("healthy")
         check("""from pathlib import Path
+import os
 from ems.supervisor.protocol import Channel,claim
+from ems.config import load_config
+assert os.geteuid() == os.getegid() == 65532
+assert not Path('/var/run/docker.sock').exists()
+assert os.statvfs('/app').f_flag & os.ST_RDONLY
+lines = Path('/proc/self/status').read_text().splitlines()
+status = dict(line.split(':', 1) for line in lines if ':' in line)
+assert int(status['CapEff'],16) == 0 and int(status['NoNewPrivs']) == 1
+assert os.environ['EMS_REMOTE_PORT'] == 'off'
+assert load_config(Path(os.environ['EMS_CONFIG_PATH'])).dry_run
+for root in (Path('/app/ems'),Path('/app/scripts')):
+    for pattern in ('*.sqlite*','*.p8','settings.key','.env'):
+        assert not any(root.rglob(pattern))
 assert Channel().status() == 'managed'
 path = Path('/var/lib/ems/ems.sqlite')
 assert path.is_file()
@@ -71,6 +84,7 @@ except BlockingIOError:
 else:
     raise RuntimeError('missing owner')
 """)
+        print("User, caps, rootfs, socket, watch-only and data exclusions passed.", flush=True)
         if profile == "local":
             # Use a random test-only password generated inside the disposable Core.
             check("""from unittest.mock import patch

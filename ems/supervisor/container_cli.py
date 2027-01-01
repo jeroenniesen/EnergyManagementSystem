@@ -34,6 +34,7 @@ def main(argv: list[str]) -> None:
     trust.add_argument("--root", type=Path, required=True)
     trust.add_argument("--repository", required=True)
     trust.add_argument("--python", type=Path, required=True)
+    actions.add_parser("recovery")
     actions.add_parser("check")
     actions.add_parser("cancel")
     schedule = actions.add_parser("schedule")
@@ -51,6 +52,11 @@ def main(argv: list[str]) -> None:
     try:
         if args.action == "prepare":
             prepare(home, Engine(socket_path()), args.image, args.profile)
+        elif args.action == "recovery":
+            from .recovery_server import run
+
+            run(home)
+            return
         elif args.action == "run":
             serve(home)
             return

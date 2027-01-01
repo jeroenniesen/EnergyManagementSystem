@@ -1,5 +1,6 @@
 """Disposable, networkless signed Core upgrade test. Run with tools/updates dependencies."""
 
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -14,29 +15,29 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools/updates"))
 from publish import pilot_signers, publish  # noqa: E402
 
-from ems.supervisor import container, releases, updates  # noqa: E402
+from ems.supervisor import container, recovery, recovery_server, releases, updates  # noqa: E402
 from ems.supervisor.container_cli import socket_path  # noqa: E402
 from ems.supervisor.docker import LABEL, Engine  # noqa: E402
 
 
 def test_switch(home, engine, images, owned):
     repo = home.parent / "mirror"
-    original, candidate = images
+    original, candidate, broken = images
     arch = engine.request("GET", f"/images/{candidate}/json")["Architecture"]
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     signers = pilot_signers()
 
-    def update(sequence, advertised):
+    def update(sequence, advertised, base=original, image=candidate):
         publish(
             repo,
             dict(
                 sequence=sequence,
                 version=advertised,
-                base=original,
-                image=candidate,
+                base=base,
+                image=image,
                 arch=arch,
                 protocol=1,
-                digest=candidate,
+                digest=image,
             ),
             signers,
         )
@@ -111,8 +112,52 @@ def test_switch(home, engine, images, owned):
         assert engine.request("GET", f"/containers/{old.name}/json")["State"]["Status"] == "exited"
         marker()
         print("Signed update passed. Previous generation retained.", flush=True)
+        # Third image passes the import probe but exits on real process startup.
+        update(3, version, candidate, broken)
+        updates.request(db, "check")
+        wait(lambda h, r: r["highest"] == 3)
+        updates.request(db, "schedule", 3)
+        wait(lambda h, r: h == "start_limit" and r["result"] == "recovery_required")
+        assert recovery_server.report(home)["can_stop"]
+        assert manager.adapter.install.image == broken
         container.command(home, "stop")
-        wait(lambda h, r: h == "stopped")
+        wait(lambda h, r: h == "stopped" and r["phase"] == "idle")
+        assert updates.state(db)["result"] == "stopped_unverified"
+        assert recovery_server.report(home)["stopped"]
+        key = secrets.token_bytes(32)
+        archive = recovery.export(home, key)
+        assert archive.stat().st_size > 100
+        assert updates.state(db)["installed"] == 3
+        assert engine.request("GET", f"/containers/{old.name}/json")["State"]["Status"] == "exited"
+        print("Post-commit failure. Bounded retries, explicit stop and verified export.")
+
+        # A restore on top of the broken image would leave it broken. Re-enroll a
+        # separate trusted host directory with a known-good, schema-compatible build.
+        failed = manager.adapter.install
+        replacement = home.parent / "replacement"
+        blank = container.prepare(replacement, engine, candidate, "isolated")
+        owned.add(blank.install.key)
+        preview = recovery.preview(replacement, archive, key)
+        recovery.restore(replacement, archive, key, preview)
+        recovered = container.runtime(replacement)
+        owned.add(recovered.install.key)
+        assert recovered.install.image == candidate
+        assert container.status(replacement)["desired"] == "stopped"
+        restored_manager = container.Manager(recovered, replacement)
+        with closing(container.database(replacement)) as fresh:
+            for action, expected in (("start", "healthy"), ("stop", "stopped")):
+                container.command(replacement, action)
+                until = time.monotonic() + 80
+                while restored_manager.tick(fresh) != expected:
+                    if time.monotonic() > until:
+                        raise TimeoutError("replacement")
+                    time.sleep(0.5)
+                assert (
+                    engine.request("GET", f"/containers/{failed.name}/json")["State"]["Status"]
+                    == "exited"
+                )
+        assert updates.state(db)["installed"] == 3
+        print("Fresh enrollment restored and healthy. Failed Core stayed stopped.")
 
 
 def run():
@@ -135,6 +180,18 @@ def run():
                 )
                 tags.append(tag)
                 images.append(engine.request("GET", f"/images/{tag}/json")["Id"])
+            tag = "ems75-test-" + uuid.uuid4().hex
+            # The fault is confined to a disposable Docker layer.
+            recipe = f"""FROM {tags[-1]}
+RUN sed -i '3i if __name__ == "__main__": raise SystemExit(42)' /app/ems/main.py
+"""
+            subprocess.run(
+                build + ["build", "-q", "--network=none", "-t", tag, "-"],
+                input=recipe.encode(),
+                check=True,
+            )
+            tags.append(tag)
+            images.append(engine.request("GET", f"/images/{tag}/json")["Id"])
             test_switch(home, engine, images, owned)
         finally:
             assert engine.request("GET", "/info")["ID"] == daemon

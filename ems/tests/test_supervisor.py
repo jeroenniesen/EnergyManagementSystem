@@ -298,3 +298,55 @@ def test_maintenance_listener_is_watch_only_and_respects_veto(monkeypatch, tmp_p
         assert not state._restart_requested
 
     asyncio.run(verify())
+
+
+def test_recovery_portability_and_authentication(site, tmp_path, monkeypatch):
+    from io import BytesIO
+
+    from cryptography.exceptions import InvalidTag
+
+    from ems.runtime import recovery
+
+    monkeypatch.setattr(recovery, "CONFIG", site.root / "config.yaml")
+    work, restored = tmp_path / "scratch", tmp_path / "restored"
+    work.mkdir()
+    restored.mkdir()
+    with closing(sqlite3.connect(site.database)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executemany(
+            "INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)",
+            [
+                ("control.operational", "true"),
+                ("web.auth_token", '"discard"'),
+                ("ev.circuit_a", "13"),
+                ("strategy.nightly_full", "true"),
+            ],
+        )
+        db.commit()
+        info = recovery.snapshot(site.database.parent, work)
+        assert db.execute("SELECT value FROM settings WHERE key='web.auth_token'").fetchone()
+    key, stream = os.urandom(32), BytesIO()
+    recovery.seal(work, info, key, stream)
+    data = stream.getvalue()
+    assert b"SQLite format" not in data and b"ev.circuit_a" not in data
+    for invalid, wrong in (
+        (data, os.urandom(32)),
+        (data[:-1], key),
+        (data + b"x", key),
+        (data[:90] + bytes([data[90] ^ 1]) + data[91:], key),
+    ):
+        with pytest.raises(InvalidTag):
+            recovery.restore(BytesIO(invalid), wrong, restored)
+        assert not list(restored.iterdir())
+    assert recovery.restore(BytesIO(data), key, restored) == info
+    with closing(sqlite3.connect(restored / recovery.DB)) as db:
+        settings = dict(db.execute("SELECT key,value FROM settings"))
+        assert settings["ev.circuit_a"] == "13"
+        assert settings["strategy.nightly_full"] == settings["ev.tibber_smart_charging"] == "true"
+        assert settings["control.dry_run"] == "true" and settings["control.operational"] == "false"
+        assert "web.auth_token" not in settings
+    with pytest.raises(ValueError, match="empty"):
+        recovery.restore(BytesIO(data), key, restored)
+    (site.database.parent / "ems.sqlite.restore").touch()
+    with pytest.raises(ValueError, match="consistent"):
+        recovery.snapshot(site.database.parent, tmp_path)
