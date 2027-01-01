@@ -265,6 +265,7 @@ class PlugStore:
                     data["bins"][key] = data["bins"].get(key, 0) + energy
         unmatched = False
         for row in rows:
+            row["read_at"] = datetime.fromtimestamp(row["ts"], UTC).isoformat()
             row["offline"] = not 0 <= stamp - row.pop("ts") <= 150
             row["counter"] = row.pop("kwh") is not None
             if row["offline"]:

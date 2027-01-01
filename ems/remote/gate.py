@@ -64,6 +64,7 @@ REMOTE_READ_PATHS: frozenset[str] = frozenset({
     "/api/energy-story",
     "/api/energy-distribution",
     "/api/plugs",
+    "/api/devices",               # Cached readings only. No addresses, serials or credentials.
     "/api/moment",
     "/api/prices",
     "/api/alerts",

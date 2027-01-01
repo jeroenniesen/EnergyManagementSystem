@@ -286,6 +286,7 @@ from ems.web.routes.consumers import build_router as build_consumers_router
 from ems.web.routes.consumers import gather_appliance_tip_inputs
 from ems.web.routes.cycles import build_router as build_cycles_router
 from ems.web.routes.dashboard_refresh import build_router as build_dashboard_refresh_router
+from ems.web.routes.devices import build_router as build_devices_router
 from ems.web.routes.diagnostics import build_router as build_diagnostics_router
 from ems.web.routes.digest import (
     _last_completed_week_monday,  # noqa: F401 — re-exported for tests (test_digest_api)
@@ -8036,6 +8037,11 @@ def create_app(
     plugs = Plugs(ctx, lambda req: auth_store is None
                   and _effective_web_token() is not None and _authorized(req))
     app.include_router(plugs.router())
+    app.include_router(build_devices_router(
+        ctx, plugs,
+        lambda: (control_ctx.tower_cache["towers"], control_ctx.tower_cache["at"]),
+        _now_utc,
+    ))
     register_vehicle_link(app, ctx, lambda req: auth_store is None
                           and _effective_web_token() is not None and _authorized(req), audit_store)
     app.include_router(build_house_router(
