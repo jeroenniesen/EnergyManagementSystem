@@ -1,3 +1,4 @@
+import { SmartPlugs, PlugIcon } from "./SmartPlugs";
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "./icons";
 import { apiFetch } from "./auth";
@@ -390,6 +391,7 @@ export function AddDevice(props: Props) {
       pick(key);
     else add(key);
   }
+  if (kind === "plug") return <SmartPlugs mode="add" close={() => pick("")} />;
   const hasCharger = snapshot.layout.nodes.some((n) => n.kind === "charger");
   const hasBattery = snapshot.layout.nodes.some((n) => n.kind === "battery");
   return (
@@ -473,6 +475,9 @@ export function AddDevice(props: Props) {
             </>
           )}
           <div className="hh-options">
+            <button type="button" className="hh-node" disabled={dirty} onClick={()=>pick("plug")}>
+              <PlugIcon/><span>Smart plug<small>HomeWizard · Matter · Home Assistant</small></span>
+            </button>
             {categories.map((c) => (
               <button
                 type="button"

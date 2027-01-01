@@ -2304,11 +2304,16 @@ def create_app(
                 await app.state.remote_manager.start()
             except Exception:
                 _log.exception("remote access did not start (local control is unaffected)")
+        plug_task = await plugs.start()
         shadow_task = asyncio.create_task(_household_loop(stop)) if store is not None else None
         try:
             yield
         finally:
             stop.set()
+            if plug_task is not None:
+                plug_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await plug_task
             await stop_charger()
             if shadow_task is not None:
                 shadow_task.cancel()
@@ -8026,8 +8031,11 @@ def create_app(
         }
 
     from ems.web.routes.house import build_router as build_house_router
+    from ems.web.routes.plugs import Plugs
     from ems.web.routes.vehicle_link import register as register_vehicle_link
-
+    plugs = Plugs(ctx, lambda req: auth_store is None
+                  and _effective_web_token() is not None and _authorized(req))
+    app.include_router(plugs.router())
     register_vehicle_link(app, ctx, lambda req: auth_store is None
                           and _effective_web_token() is not None and _authorized(req), audit_store)
     app.include_router(build_house_router(

@@ -21,6 +21,7 @@ _LEGACY_ACCESS_CAP = _TIER_RANK["operate"]
 
 # Writes any 'user' may perform (the old _WRITE_API_PATHS set).
 OPERATE_PATHS = frozenset({
+    "/api/settings/plugs",
     "/api/override",
     "/api/override/must-charge",
     "/api/battery-options",
@@ -105,6 +106,7 @@ _ADMIN_PREFIXES = ("/api/users", "/api/invites", "/api/remote", "/api/backups")
 # whole process is the most privileged mutation there is — AND session-only (below): no machine or
 # access token may ever trigger a restart, only an interactive admin.
 ADMIN_PATHS = frozenset({
+    "/api/settings/plugs",
     "/api/settings/tibber-vehicle",
     "/api/settings/house/peblar",
     "/api/export/package",

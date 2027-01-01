@@ -331,6 +331,7 @@ struct HouseView: View {
                             .frame(minHeight:44)
                     }.accessibilityIdentifier("house.add")
                 }
+                PlugSection(compact: true)
                 if compact { actions(data, inTree:true) }
             }
             .padding(12)
@@ -799,6 +800,7 @@ private struct AddOptions: View {
                     }
                 }
             }
+            PlugSection(compact: true, adding: true).disabled(model.dirty)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
                 ForEach(kinds, id: \.self) { k in
                     category(k)

@@ -113,6 +113,8 @@ struct InsightsView: View {
 
     @ViewBuilder private var amounts: some View {
         WeekReviewButton()
+        PlugSection(anchor: store.anchor, selectedPeriod: PlugPeriod(rawValue: store.period.rawValue))
+            .id(store.anchor + store.period.rawValue)
         if store.report?.flows.hasData == true {
             bill
             if let report = store.report { actBlock(report: report) }

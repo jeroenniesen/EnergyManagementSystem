@@ -431,6 +431,19 @@ public struct APIClient: Sendable {
         return try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
     }
 
+    public func plugReport(_ period: PlugPeriod, anchor: String? = nil) async throws -> PlugReport {
+        let path = InsightsPeriod(rawValue: period.rawValue).map {
+            insightsPath("api/plugs", period: $0, anchor: anchor)
+        } ?? "api/plugs?period=now"
+        return try await get(path, as: PlugReport.self)
+    }
+
+    public func updatePlug(_ draft: PlugDraft) async throws -> PlugReply {
+        guard !isAway, !usesDeviceAuthentication else { throw RemoteAccessFailure.homeLoginRequired }
+        return try await jsonRequest("api/settings/plugs", method: "POST",
+                                     body: JSONEncoder().encode(draft))
+    }
+
     public func houseLayout(_ action: HouseAction? = nil, current: HouseSnapshot? = nil,
                             layout: HouseLayout? = nil) async throws -> HouseSnapshot {
         guard !isAway else { throw RemoteAccessFailure.notAvailableAway }

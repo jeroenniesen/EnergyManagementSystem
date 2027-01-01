@@ -752,6 +752,7 @@ struct DashboardView: View {
                 Divider().padding(.vertical, 3)
                 UsageTodayView(total: usage.totalKwh, parts: parts, theme: theme)
             }
+            PlugSection(compact: true)
         }
         .padding(splitPlan ? 0 : 14)
         .background {

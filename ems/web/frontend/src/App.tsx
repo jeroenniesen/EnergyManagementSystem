@@ -1,3 +1,4 @@
+import { SmartPlugs } from "./SmartPlugs";
 import {receiveArt,type Appearance} from "./PersonalArt";
 import "./screenStyles";
 import { batteryPercent } from "./format";
@@ -1469,6 +1470,7 @@ export function App() {
               )}
               <PriceNow prices={prices} />
               <UsageToday distribution={usageToday} />
+              <SmartPlugs mode="today" />
             </div>
           }
           house={home ? (preview, chartHere) => (
