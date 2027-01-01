@@ -38,7 +38,7 @@ final class APIClientTests: XCTestCase {
         {"as_of":"2027-01-01T12:00:00+00:00","demo":false,"editable":true,"appliances_pending":false,"devices":[
         {"id":"plug-a","kind":"plug","name":{"nl":"Droger","en":"Dryer"},"brand":"Shelly","model":"Plug S",
         "room":"","state":"fresh","parts":[],"plug":"a","purpose":"appliance","access_lost":false,
-        "settings":[{"key":"led","name":{"nl":"Lampje","en":"Light"},"value":"off","allowed":true,
+        "settings":[{"key":"led","name":{"nl":"Lampje","en":"Light"},"value":"off","confirm":"","allowed":true,
         "options":[{"key":"off","name":{"nl":"Uit","en":"Off"}}]}],
         "actions":[{"key":"turn_off","name":{"nl":"Zet uit","en":"Turn off"},"confirm":true,"allowed":false}],
         "entities":[{"key":"power","name":{"nl":"Vermogen","en":"Power"},"unit":"W","extra":false,"value":0,

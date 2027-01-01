@@ -64,7 +64,9 @@ def build_router(
         found = devices.metered(
             observation, _roles(ctx.source, live), towers(), now, live=live,
             payloads=getattr(ctx.source, "payloads", None),
-            probed=getattr(driver(), "probed", None))
+            probed=getattr(driver(), "probed", None),
+            own=bool(getattr(getattr(ctx.source, "roles", None), "config", None)
+                     and ctx.source.roles.config.leading))
 
         monitor = getattr(request.app.state, "charger", None)
         if monitor is not None:

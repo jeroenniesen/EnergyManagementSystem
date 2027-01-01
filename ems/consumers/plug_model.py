@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import NamedTuple, Protocol
 
 Value = float | bool | str
@@ -40,6 +41,9 @@ ACTIONS: dict[str, tuple[str, str]] = {
 }
 # These change the power to the appliance, so the owner has to allow them per plug.
 SWITCH_ACTIONS = ("turn_on", "turn_off")
+# Settings that can change the power as well: "locked on" switches the plug on. The value named
+# here needs a confirmation.
+POWER_SETTINGS = {"power_on_state": "off", "switch_lock": "on"}
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,8 @@ class Reading:
     watts: float | None = None
     kwh: float | None = None
     details: Details | None = field(default=None, compare=False)
+    # When the device said so, for a hub that passes on older readings. None: just now.
+    at: datetime | None = field(default=None, compare=False)
 
     @property
     def usable(self) -> bool:
@@ -129,6 +135,22 @@ class Refused(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+class Resolved(Exception):
+    """Access was granted and now the outlets are known. Nothing was linked yet."""
+
+    def __init__(self, sources: list[str], secret: str | None) -> None:
+        super().__init__("resolved")
+        self.sources, self.secret = sources, secret
+
+
+class PartialAccess(Exception):
+    """Access was granted but the first reading failed. Keep the secret for the next try."""
+
+    def __init__(self, secret: str) -> None:
+        super().__init__("partial")
+        self.secret = secret
 
 
 class Found(NamedTuple):

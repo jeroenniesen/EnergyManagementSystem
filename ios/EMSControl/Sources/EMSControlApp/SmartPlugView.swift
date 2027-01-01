@@ -98,7 +98,10 @@ struct PlugSection: View {
         .sheet(isPresented: $wizard) {
             if let report, let client = store.installationReadClient, report.editable {
                 PlugWizard(client: client, report: report, editing: editing) { action in
-                    message = action == "remove" ? goalText("Stekker verwijderd", "Plug removed")
+                    message = action == "restart"
+                        ? goalText("Gekoppeld. Herstart EMS. Daarna kijkt EMS alleen mee tot je opnieuw live gaat.",
+                                   "Linked. Restart EMS. After that EMS only watches until you go live again.")
+                        : action == "remove" ? goalText("Stekker verwijderd", "Plug removed")
                         : goalText("Opgeslagen · bekijk Apparaten in Inzichten", "Saved · see Appliances in Insights")
                     NotificationCenter.default.post(name: plugUpdated, object: nil)
                     period = .now
@@ -473,11 +476,15 @@ private struct PlugWizard: View {
                 let result = try await client.updatePlug(draft)
                 switch action {
                 case "discover": distinct = false; devices = result.options ?? []; step = 1
+                case "check" where result.options != nil:
+                    password = ""
+                    devices = result.options ?? []
+                    step = 1
                 case "check":
                     reading = result
                     if result.password != true { password = "" }
                     step = 2
-                default: saved(action); dismiss()
+                default: saved(result.restartRequired == true ? "restart" : action); dismiss()
                 }
             } catch APIClientError.httpStatus(409) {
                 self.error = goalText("Deze keuze is verlopen of al gekoppeld. Zoek opnieuw.",

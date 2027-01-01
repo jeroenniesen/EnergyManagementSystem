@@ -31,7 +31,7 @@ A new extra reading needs one line in `ENTITIES`. The web and iPhone app show it
 
 ## The proof
 
-`Roles.route` runs behind every `LiveSource.read_sample`. `GET /api/roles` shows the progress. A difference is logged by name (`soc`, `counters`), never with values, and restarts the seven days. Another set of configured devices also starts over. Restoring a backup clears the proof.
+`Roles.route` runs behind every `LiveSource.read_sample`. `GET /api/roles` shows the progress. A difference is logged by name (`soc`, `counters`), never with values, and restarts the seven days. Another set of configured devices or another address also starts over, and the choice is refused (`restart_first`) while a changed address waits for a restart. Restoring a backup clears the proof.
 
 ## Going back to an older version
 

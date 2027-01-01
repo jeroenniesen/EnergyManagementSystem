@@ -15,9 +15,10 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from ems.battery_profile import normalize_tower_ips
 from ems.consumers.plug_model import production
 from ems.control import go_live
-from ems.roles import CONFIG_KEY, METER, PLUG, PLUG_MAX_AGE, Config, Roles, sources
+from ems.roles import CONFIG_KEY, METER, PLUG, PLUG_MAX_AGE, Config, Roles, fingerprint, sources
 from ems.web.authz import Tier, effective_rank
 from ems.web.context import AppContext
 from ems.web.routes.plugs import Plugs
@@ -53,7 +54,11 @@ def in_role(roles: Roles | None, uid: str) -> bool:
 def plug_watts(plugs: Plugs, now: datetime) -> dict[str, float]:
     """Solar and car plugs that answered recently, in the direction of their role."""
     result = {}
-    for uid, (reading, at) in plugs.latest.items():
+    for uid, (reading, seen) in plugs.latest.items():
+        if uid in plugs.unchecked:
+            continue
+        # A hub can repeat an old value. Its own time counts.
+        at = min(seen, reading.at) if reading.at else seen
         purpose = plugs.purposes.get(uid, ("", ""))
         if not -PLUG_MAX_AGE <= now - at <= PLUG_MAX_AGE:
             continue
@@ -89,7 +94,14 @@ async def serials(settings: Mapping[str, Any],
 async def replaced(roles: Roles | None, settings: Mapping[str, Any], clean: Mapping[str, Any],
                    ask: Callable[[str], str] | None = None) -> bool:
     """True when saving `clean` gives a leading role another device, or none."""
-    if roles is None or not roles.config.leading:
+    if roles is None:
+        return False
+    try:
+        stored = Config.parse(await asyncio.to_thread(roles.state.get, CONFIG_KEY)).leading
+    except Exception:
+        stored = True
+    # Switched on but not restarted yet counts too.
+    if not (stored or roles.config.leading):
         return False
 
     def changed(key: str) -> bool:
@@ -107,6 +119,31 @@ async def replaced(roles: Roles | None, settings: Mapping[str, Any], clean: Mapp
         known = {}
     now = await serials({k: clean[k] for k in moved}, ask)
     return any(not now.get(k) or now[k] != known.get(k) for k in moved)
+
+
+async def remember(roles: Roles | None, settings: Mapping[str, Any], *,
+                   only_missing: bool = False, ask: Callable[[str], str] | None = None) -> None:
+    """Keep the identity of the meters behind the roles. Best effort: without it, a new address
+    counts as a new meter."""
+    if roles is None:
+        return
+    try:
+        stored = Config.parse(await asyncio.to_thread(roles.state.get, CONFIG_KEY))
+        if not stored.leading:
+            return
+        known = await asyncio.to_thread(roles.state.get, SERIALS_KEY) or {}
+        wanted = {k: settings.get(k) for k in _METERS if not (only_missing and known.get(k))}
+        found = await serials(wanted, ask)
+        # A meter that did not answer now has no identity, rather than that of its predecessor.
+        kept = {k: v for k, v in known.items() if k not in wanted}
+        await asyncio.to_thread(roles.state.put, SERIALS_KEY, kept | found)
+    except Exception:
+        _log.warning("device roles: meter identities not stored", exc_info=True)
+
+
+def settings_fingerprint(settings: Mapping[str, Any]) -> str:
+    return fingerprint(*(settings.get(k) for k in _METERS),
+                       normalize_tower_ips(*(settings.get(k) for k in _BATTERY)))
 
 
 def build_router(ctx: AppContext, plugs: Plugs,
@@ -169,6 +206,10 @@ def build_router(ctx: AppContext, plugs: Plugs,
         now = datetime.now(UTC)
         if wanted.leading and not (before and before.leading) and not roles.evidence.passed(now):
             raise HTTPException(409, "not_proven")
+        # The proof belongs to the devices this process reads, not to ones saved since.
+        if (wanted.leading and roles.identity
+                and roles.identity != settings_fingerprint(ctx.settings_cache)):
+            raise HTTPException(409, "restart_first")
         default = Config()
         if not wanted.leading and (wanted.solar, wanted.ev) != (default.solar, default.ev):
             raise HTTPException(422, "invalid_source")
@@ -182,10 +223,8 @@ def build_router(ctx: AppContext, plugs: Plugs,
             raise HTTPException(409, "confirm_required")
         if moved:
             await watch_only()  # first, so a failure below leaves EMS on the safe side
-        if wanted.leading:
-            await asyncio.to_thread(
-                roles.state.put, SERIALS_KEY, await serials(ctx.settings_cache))
         await asyncio.to_thread(roles.state.put, CONFIG_KEY, wanted.dump())
+        await remember(roles, ctx.settings_cache)
         if ctx.audit_store is not None:
             p = request.scope.get("auth_principal")
             await ctx.audit_store.append(

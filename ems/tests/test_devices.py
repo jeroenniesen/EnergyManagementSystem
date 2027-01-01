@@ -1,6 +1,7 @@
 """One device overview: same values as the existing screens, no extra requests, nothing private."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -181,6 +182,17 @@ def test_meter_extras_come_from_the_same_answer_without_private_fields():
     assert "voltage" not in rows(found["solar"])  # not fresh in this reading
     assert rows(found["battery"])["meter_link"]["text"]["nl"] == "In orde"
     assert "PrivateNet" not in json.dumps(found) and "secret" not in json.dumps(found)
+
+
+def test_leading_roles_still_show_the_meter_itself():
+    total = replace(SAMPLE, solar_power_w=2110.5)  # a meter and a plug together
+    found = devices.metered(
+        (total, NOW, ALL), ROLES, (None, None), NOW, live=True, own=True,
+        payloads={"solar": {"active_power_w": -1800.5, "total_power_export_kwh": 9100.0}})
+    found = {d["id"]: d for d in found}
+    assert rows(found["solar"])["power"]["value"] == 1800.5
+    assert rows(found["car-meter"])["power"]["value"] is None
+    assert rows(found["grid"])["power"]["value"] == -420
 
 
 def test_appliance_no_longer_chosen_disappears():

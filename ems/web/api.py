@@ -2307,11 +2307,16 @@ def create_app(
             except Exception:
                 _log.exception("remote access did not start (local control is unaffected)")
         plug_task = await plugs.start()
+        serial_task = asyncio.create_task(roles_routes.remember(
+            getattr(source, "roles", None), settings_cache, only_missing=True))
         shadow_task = asyncio.create_task(_household_loop(stop)) if store is not None else None
         try:
             yield
         finally:
             stop.set()
+            serial_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await serial_task
             if plug_task is not None:
                 plug_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -7206,9 +7211,10 @@ def create_app(
                 return JSONResponse({"detail": "invalid settings",
                                      "errors": {"away.end": away_err}}, status_code=422)
         # Another meter or battery under a leading device role is a new installation to check.
-        if await roles_routes.replaced(getattr(source, "roles", None), settings_cache, clean):
+        device_replaced = await roles_routes.replaced(
+            getattr(source, "roles", None), settings_cache, clean)
+        if device_replaced:
             clean = {**clean, go_live.WATCH_ONLY_KEY: True}
-            await _reset_go_live()
         folder = clean.get("history.second_backup_folder")
         if folder and folder != settings_cache.get("history.second_backup_folder"):
             try:
@@ -7348,6 +7354,10 @@ def create_app(
                 return JSONResponse({"detail": "limits_changed"}, status_code=409)
         else:
             await settings_store.set_many(clean)
+        if device_replaced:
+            await _reset_go_live()
+            await roles_routes.remember(
+                getattr(source, "roles", None), {**settings_cache, **clean})
         if go_live_lift and override_store is not None:
             # Stamp the confirmed go-live; boot requires it (enforce_go_live_stamp).
             await override_store.set_many({go_live.GO_LIVE_STAMP_KEY: _now_utc().isoformat()})

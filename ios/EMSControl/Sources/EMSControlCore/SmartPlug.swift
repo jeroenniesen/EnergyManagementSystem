@@ -45,6 +45,7 @@ public struct PlugReply: Decodable, Sendable {
     public let options: [Option]?
     public let confirm: Bool?
     public let password: Bool?
+    public let restartRequired: Bool?
     public let watts, kwh: Double?
 }
 

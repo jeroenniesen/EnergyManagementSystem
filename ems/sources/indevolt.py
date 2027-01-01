@@ -225,6 +225,7 @@ class IndevoltClusterReader:
         quiesce: DeviceQuiesce | None = None,
     ) -> None:
         self._clients = list(clients)
+        self.addresses = [c.ip for c in self._clients]
         self._cap_cache: dict[str, float] = {}
         self._role_cache: dict[str, str] = {}
         # F1: shared with the write path so device reads back off while a SetData sequence (+ settle

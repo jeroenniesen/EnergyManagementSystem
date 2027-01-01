@@ -173,7 +173,8 @@ class PlugStore:
             db.execute("DELETE FROM smart_plugs WHERE id=?", (uid,))
             db.execute("DELETE FROM plug_details WHERE id=?", (uid,))
 
-    def save(self, values, platform, source, token, reading, ts):
+    def save(self, values, platform, source, token, reading, ts, *,
+             purpose="appliance", switching=False):
         uid = uuid.uuid4().hex
         encrypted = self._encrypt(platform, source, token)
         with self.connection() as db:
@@ -194,6 +195,8 @@ class PlugStore:
                     ts if reading.kwh is not None else None,
                 ),
             )
+            db.execute("INSERT INTO plug_details(id,purpose,switching) VALUES(?,?,?)",
+                       (uid, purpose, int(switching)))
         return uid
 
     def change(self, uid, values):
@@ -206,11 +209,17 @@ class PlugStore:
             ).rowcount:
                 raise ValueError("missing")
 
-    def record(self, measurements, ts):
+    def record(self, measurements, ts, sources=None):
+        """`sources` is which plug each reading came from. A plug replaced meanwhile is skipped,
+        because its old register says nothing about the new one."""
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            for row in db.execute("SELECT id,ts,watts,kwh,counter_ts FROM smart_plugs").fetchall():
-                uid, last_seen, w, k, counter_ts = row
+            for row in db.execute(
+                    "SELECT id,ts,watts,kwh,counter_ts,platform,source FROM smart_plugs"
+            ).fetchall():
+                uid, last_seen, w, k, counter_ts, *plug = row
+                if sources is not None and sources.get(uid) != tuple(plug):
+                    continue
                 value = measurements.get(uid)
                 if value is None or not value.usable or ts <= last_seen:
                     continue

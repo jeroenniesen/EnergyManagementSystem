@@ -32,6 +32,8 @@ public struct DeviceOverview: Decodable, Sendable {
         public let name: Words
         public let value: String
         public let options: [Option]
+        /// The value that needs a second tap. Empty when none does.
+        public let confirm: String
         public let allowed: Bool
         public var id: String { key }
     }

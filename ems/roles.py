@@ -18,6 +18,7 @@ silent the total is unknown, never lower. Nothing here contacts a device or impo
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
@@ -275,9 +276,11 @@ class Roles:
     ORDER = ("grid", "solar", "ev", "battery", "soc")
 
     def __init__(self, state: State, installed: Iterable[str],
-                 clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+                 clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+                 identity: str = "") -> None:
         self.state = state
         self.installed = set(installed)  # roles with a configured device: grid, solar, ev, battery
+        self.identity = identity  # of the addresses this process reads
         self.clock = clock
         # uid -> watts, filled by the plug poll. Only plugs that answered recently.
         self.plugs: Callable[[], Mapping[str, float]] = dict
@@ -294,7 +297,7 @@ class Roles:
         self._last = dict.fromkeys(self.ORDER, 0.0)
 
     def _load(self) -> Evidence:
-        devices = ",".join(sorted(self.installed))
+        devices = ",".join([*sorted(self.installed), self.identity])
         try:
             saved = Evidence(**self.state.get(EVIDENCE_KEY))
         except Exception:
@@ -390,6 +393,13 @@ class Roles:
             }
 
 
+def fingerprint(p1: object, solar: object, car: object, towers: Iterable[str]) -> str:
+    """Which devices are read, without storing their addresses. Another address starts a new
+    proof: a few days of waiting is better than trusting a week of somebody else's readings."""
+    parts = [str(x or "").strip() for x in (p1, solar, car)] + list(towers)
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+
 def attach(source: Any, db_path: str) -> None:
     """Give a live source its roles. The demo source has nothing to compare."""
     if not hasattr(source, "roles"):
@@ -397,4 +407,6 @@ def attach(source: Any, db_path: str) -> None:
     installed = {"grid"} | {role for role, name in
                             (("solar", "solar"), ("ev", "car"), ("battery", "battery"))
                             if getattr(source, name, None) is not None}
-    source.roles = Roles(State(db_path), installed)
+    meters = [getattr(getattr(source, name, None), "ip", "") for name in ("p1", "solar", "car")]
+    towers = getattr(getattr(source, "battery", None), "addresses", [])
+    source.roles = Roles(State(db_path), installed, identity=fingerprint(*meters, towers))

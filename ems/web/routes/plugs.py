@@ -9,24 +9,28 @@ import sqlite3
 import time
 from datetime import UTC, datetime
 from datetime import date as Date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ems.consumers import sockets
 from ems.consumers.plug_history import CATALOG, KINDS, PlugStore
 from ems.consumers.plug_model import (
     ACTIONS,
+    POWER_SETTINGS,
     SETTINGS,
     SWITCH_ACTIONS,
     AccessDenied,
     NeedsAccess,
+    PartialAccess,
     PlugAdapter,
     Reading,
     Refused,
+    Resolved,
 )
 from ems.consumers.shelly import Shelly
+from ems.devices import PLATFORMS
 from ems.web.authz import Tier, effective_rank
 from ems.web.ratelimit import FixedWindowRateLimiter
 
@@ -42,7 +46,8 @@ class Change(BaseModel):
     room: str = Field(default="", max_length=40, pattern=r"^[^\x00-\x1f]*$")
     kind: str = Field(default="other", max_length=24)
     parent: str = Field(default="", max_length=48)
-    password: str = Field(default="", max_length=128)
+    # Spaces can belong to a password.
+    password: Annotated[str, StringConstraints(strip_whitespace=False, max_length=128)] = ""
     # Older apps do not send these. None keeps what was stored.
     purpose: Literal["appliance", "car", "solar"] | None = None
     switching: bool | None = None
@@ -59,6 +64,10 @@ class Command(BaseModel):
     setting: str = Field(default="", max_length=24)
     value: str = Field(default="", max_length=24)
     confirm: bool = False
+
+
+def names(platform: str) -> str:
+    return PLATFORMS.get(platform, platform)
 
 
 class Plugs:
@@ -80,6 +89,7 @@ class Plugs:
         self.purposes: dict[str, tuple[str, str]] = {}  # id -> purpose, platform
         self.in_role = lambda uid: False  # set by the app: EMS calculates with this plug
         self.replaced = None  # set by the app: puts EMS back in Watch only
+        self.unchecked: set[str] = set()  # replaced under a role: no answer until a restart
         self.credential_failures = set()
         self.limiter = FixedWindowRateLimiter(max_calls=40, window_seconds=60)
         self.ready = False
@@ -163,6 +173,12 @@ class Plugs:
             *(group(*item) for item in self.adapters.items()), return_exceptions=True
         )
         now = datetime.now(UTC)
+        # A plug can be replaced or removed while the others were still answering.
+        asked = {t["id"]: (t["platform"], t["source"]) for t in targets}
+        targets = await asyncio.to_thread(self.store.targets)
+        readings = {
+            t["id"]: readings[t["id"]] for t in targets
+            if t["id"] in readings and asked.get(t["id"]) == (t["platform"], t["source"])}
         # The meter thread reads both for the device roles, so replace them in one step.
         self.purposes = {t["id"]: (t["purpose"], t["platform"]) for t in targets}
         self.latest = {
@@ -170,7 +186,7 @@ class Plugs:
             **{k: (v, now) for k, v in readings.items()},
         }
         if readings:
-            await asyncio.to_thread(self.store.record, readings, now.timestamp())
+            await asyncio.to_thread(self.store.record, readings, now.timestamp(), asked)
 
     def expire(self):
         now = time.monotonic()
@@ -258,7 +274,20 @@ class Plugs:
             raise HTTPException(409, "expired")
         if body.action == "check" or ("reading" in item and time.time() - item["ts"] > 150):
             try:
-                reading, item["token"] = await adapter.check(source, item["token"], body.password)
+                try:
+                    found = await adapter.check(source, item["token"], body.password)
+                except Resolved as exc:
+                    item["token"] = exc.secret
+                    if len(exc.sources) > 1:
+                        return await self.outlets(targets, platform, exc, owner)
+                    source = item["source"] = exc.sources[0]
+                    if any(t["platform"] == platform and t["source"] == source for t in targets):
+                        raise HTTPException(409, "duplicate") from None
+                    found = await adapter.check(source, item["token"], "")
+                reading, item["token"] = found
+            except PartialAccess as exc:
+                item["token"] = exc.secret
+                raise HTTPException(503, "unavailable") from None
             except NeedsAccess as exc:
                 return {exc.step: True}
             except Refused as exc:
@@ -279,13 +308,19 @@ class Plugs:
                 raise HTTPException(422, "invalid_device")
             uid = body.target
             # Another plug under a device role is a new installation to check first.
-            if not current and self.replaced and await asyncio.to_thread(self.in_role, uid):
-                await self.replaced()
+            restart = not current and await asyncio.to_thread(self.in_role, uid)
+            if restart:
+                # The running process keeps steering, so the new plug may not answer yet.
+                self.unchecked.add(uid)
+                if self.replaced:
+                    await self.replaced()
             await asyncio.to_thread(self.store.relink, uid, *access)
             self.credential_failures.discard(uid)
         else:
-            uid = await asyncio.to_thread(self.store.save, values, *access)
-            await self.choices(uid, body)
+            restart = False
+            uid = await asyncio.to_thread(
+                self.store.save, values, *access, purpose=body.purpose or "appliance",
+                switching=bool(body.switching))
         details = item["reading"].details
         if details and details.hardware:
             await asyncio.to_thread(self.store.details, uid, hardware=details.hardware)
@@ -296,7 +331,21 @@ class Plugs:
             for k, v in self.pending.items()
             if (v["platform"], v["source"]) != (platform, source)
         }
-        return {"id": uid}
+        return {"id": uid, **({"restart_required": True} if restart else {})}
+
+    async def outlets(self, targets, platform, resolved, owner):
+        """A device with several outlets, known only after the password. The resident picks one."""
+        used = {t["source"]: t["id"] for t in targets if t["platform"] == platform}
+        options = []
+        for index, source in enumerate(resolved.sources, 1):
+            ident = secrets.token_hex(16)
+            self.pending[ident] = dict(
+                platform=platform, source=source, expires=time.monotonic() + 600, owner=owner,
+                token=resolved.secret)
+            options.append(dict(
+                id=ident, name=f"{names(platform)} · {index}", used=source in used, watts=None,
+                kwh=None, usable=True, locked=False, linked=used.get(source, "")))
+        return {"options": options}
 
     @staticmethod
     def twin(targets, platform, source, reading):
@@ -331,12 +380,14 @@ class Plugs:
                 and body.value in SETTINGS[body.setting][1]
             )
             # A plug that stays off after a power cut can thaw a freezer too.
-            powers = body.setting == "power_on_state"
+            powers = body.setting in POWER_SETTINGS
         if not allowed:
             raise HTTPException(422, "unsupported")
         if powers and not target["switching"]:
             raise HTTPException(403, "switching_off")
-        if (body.action == "turn_off" or (powers and body.value == "off")) and not body.confirm:
+        risky = (body.action == "turn_off" if body.action
+                 else POWER_SETTINGS.get(body.setting) == body.value)
+        if risky and not body.confirm:
             raise HTTPException(409, "confirm_required")
         adapter, source = self.adapters[target["platform"]], target["source"]
         try:

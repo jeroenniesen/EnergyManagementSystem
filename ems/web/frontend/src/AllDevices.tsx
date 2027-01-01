@@ -29,7 +29,7 @@ export type HomeDevice = {
   state: Entity["state"];
   entities: Entity[];
   parts: HomeDevice[];
-  settings: { key: string; name: Text; value: string; options: Option[]; allowed: boolean }[];
+  settings: { key: string; name: Text; value: string; confirm: string; options: Option[]; allowed: boolean }[];
   actions: { key: string; name: Text; confirm: boolean; allowed: boolean }[];
   plug?: string;
   purpose?: string;
@@ -131,11 +131,13 @@ function Controls({ device, reload }: { device: HomeDevice; reload: () => void }
             disabled={!s.allowed}
             onChange={(e) => {
               const value = e.target.value;
-              const risky = s.key === "power_on_state" && value === "off";
-              if (risky && !window.confirm(tr(
-                "Na een stroomstoring blijft dit apparaat dan uit. Doorgaan?",
-                "After a power cut this device then stays off. Continue?",
-              ))) return;
+              const risky = s.confirm === value;
+              const question = s.key === "switch_lock"
+                ? tr("De stekker gaat dan aan en kan niet meer uit. Doorgaan?",
+                     "The plug then turns on and cannot be turned off. Continue?")
+                : tr("Na een stroomstoring blijft dit apparaat dan uit. Doorgaan?",
+                     "After a power cut this device then stays off. Continue?");
+              if (risky && !window.confirm(question)) return;
               void send({ setting: s.key, value, confirm: risky });
             }}
           >

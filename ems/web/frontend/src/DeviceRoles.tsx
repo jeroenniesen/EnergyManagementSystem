@@ -42,13 +42,22 @@ export function RolesView({ data, save, busy = false, note = "" }: {
   note?: string;
 }) {
   const stored = data.chosen ?? { leading: false, solar: ["meter"], ev: ["meter"] };
-  const [draft, edit] = useState(stored);
-  const key = JSON.stringify(stored);
+  // A meter this home does not have cannot be unticked, so it never enters the draft.
+  const offered = (role: Role) => (data.options?.[role] ?? []).map((o) => o.key);
+  const shown = { ...stored,
+    solar: stored.solar.filter((x) => offered("solar").includes(x)),
+    ev: stored.ev.filter((x) => offered("ev").includes(x)) };
+  const [draft, edit] = useState(shown);
+  const key = JSON.stringify(shown);
   useEffect(() => edit(JSON.parse(key)), [key]);
+  // Nothing chosen where there is no meter means what it meant before: nobody has this role.
+  const choice = (role: Role) =>
+    draft[role].length || offered(role).includes("meter") ? draft[role] : ["meter"];
+  const wanted = { ...draft, solar: choice("solar"), ev: choice("ev") };
   const proof = data.evidence!;
   const todo = remaining(proof);
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
-  const moved = !data.chosen || !same(draft.solar, stored.solar) || !same(draft.ev, stored.ev);
+  const moved = !data.chosen || !same(wanted.solar, stored.solar) || !same(wanted.ev, stored.ev);
   const names: Record<Role, string> = {
     solar: tr("Zon", "Solar"),
     ev: tr("Laden van de auto", "Car charging"),
@@ -98,7 +107,7 @@ export function RolesView({ data, save, busy = false, note = "" }: {
         <fieldset className="sp-form" disabled={busy}>
           {stored.leading && (["solar", "ev"] as Role[]).map((role) => {
             const options = data.options?.[role] ?? [];
-            if (options.length < 2 && same(draft[role], ["meter"])) return null;
+            if (options.every((o) => o.key === "meter")) return null;
             return (
               <div key={role} role="group" aria-label={names[role]}>
                 <b>{names[role]}</b>
@@ -122,8 +131,8 @@ export function RolesView({ data, save, busy = false, note = "" }: {
             <button
               type="button"
               className="sp-primary"
-              disabled={!draft.solar.length || !draft.ev.length}
-              onClick={() => submit(draft, true)}
+              disabled={!wanted.solar.length || !wanted.ev.length}
+              onClick={() => submit(wanted, true)}
             >
               {tr("Keuze opslaan", "Save choice")}
             </button>
@@ -183,7 +192,11 @@ export function DeviceRoles() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(choice),
           });
-          if (!r.ok) tell(tr("Niet opgeslagen. Probeer opnieuw.", "Not saved. Try again."));
+          const code = r.ok ? "" : (await r.json().catch(() => ({}))).detail;
+          if (code === "restart_first")
+            tell(tr("Je hebt een adres gewijzigd. Herstart EMS en laat de vergelijking opnieuw lopen.",
+                    "You changed an address. Restart EMS and let the comparison run again."));
+          else if (!r.ok) tell(tr("Niet opgeslagen. Probeer opnieuw.", "Not saved. Try again."));
           await load();
         } catch {
           tell(tr("Geen verbinding met EMS.", "Unable to reach EMS."));

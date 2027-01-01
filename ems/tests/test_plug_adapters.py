@@ -21,13 +21,21 @@ from websockets.asyncio.server import serve
 
 from ems.consumers import shelly, sockets
 from ems.consumers.plug_history import PlugStore
-from ems.consumers.plug_model import AccessDenied, NeedsAccess, Reading, Refused
+from ems.consumers.plug_model import (
+    AccessDenied,
+    NeedsAccess,
+    PartialAccess,
+    Reading,
+    Refused,
+    Resolved,
+)
 from ems.consumers.shelly import Host, Shelly
 from ems.web.routes.plugs import Plugs
 
 NOW = datetime(2027, 1, 1, 12, tzinfo=UTC)
 MAC = "aabbccddeeff"
 PLUG = MAC + "/switch:0"
+LOCKED = f"{MAC}/{shelly.LOCKED}"
 
 
 @pytest.fixture()
@@ -140,7 +148,11 @@ async def test_shelly_without_password_reads_everything(found):
 async def test_shelly_password_is_asked_checked_and_reuses_its_login(found):
     fake = FakeShelly("geheim")
     plug = adapter(fake)
-    assert (await plug.discover({}))[PLUG].locked
+    assert (await plug.discover({}))[LOCKED].locked
+    assert list(await plug.discover({PLUG: None})) == [PLUG]  # linked: its outlet is known
+    with pytest.raises(Resolved) as outlets:
+        await plug.check(LOCKED, None, "geheim")
+    assert outlets.value.sources == [PLUG]
     with pytest.raises(NeedsAccess) as step:
         await plug.check(PLUG, None, "")
     assert step.value.step == "password"
@@ -179,6 +191,31 @@ async def test_shelly_address_taken_by_another_plug_is_not_booked(found):
     await plug.discover({})
     fake.moved = True
     assert await plug.sample({PLUG: None}) == {}
+
+
+@pytest.mark.anyio
+async def test_shelly_one_missed_answer_does_not_cost_ten_minutes(found):
+    plug = adapter(FakeShelly())
+    await plug.discover({})
+    fake, plug._transport = plug._transport, httpx.MockTransport(lambda _: httpx.Response(503))
+    assert await plug.sample({PLUG: None}) == {}
+    plug._transport = fake
+    assert (await plug.sample({PLUG: None}))[PLUG].watts == 85.3
+
+
+@pytest.mark.anyio
+async def test_shelly_busy_answer_is_not_remembered_as_no_settings(found):
+    fake, busy = FakeShelly(), [True]
+
+    def handle(request):
+        if busy[0] and b"GetConfig" in request.content:
+            return httpx.Response(429)
+        return fake.handle(request)
+
+    plug = Shelly(httpx.MockTransport(handle))
+    assert (await plug.sample({PLUG: None}))[PLUG].details.settings == {}
+    busy[0] = False
+    assert (await plug.sample({PLUG: None}))[PLUG].details.settings["led"] == "power"
 
 
 @pytest.mark.anyio
@@ -251,7 +288,7 @@ TOKEN = "a1" * 16
 
 class FakeSocket:
     def __init__(self):
-        self.pressed = False
+        self.pressed = self.down = False
         self.system = {"power_on": True, "switch_lock": False, "wifi_rssi_db": -60,
                        "wifi_ssid": "PrivateNet", "uptime_s": 3600}
 
@@ -262,6 +299,8 @@ class FakeSocket:
                 httpx.Response(403))
         if request.headers.get("authorization") != "Bearer " + TOKEN:
             return httpx.Response(401)
+        if path == "/api/measurement" and self.down:
+            return httpx.Response(503)
         if path == "/api/measurement":
             return httpx.Response(200, json={
                 "power_w": 123, "energy_import_kwh": 45.6, "energy_export_kwh": 0,
@@ -294,7 +333,11 @@ async def test_homewizard_button_extras_and_switching(wizard):
     assert (await plug.discover({}))[MAC].locked
     with pytest.raises(NeedsAccess):
         await plug.check(MAC, None, "")
-    wizard.pressed = True
+    wizard.pressed = wizard.down = True
+    with pytest.raises(PartialAccess) as kept:  # the token survives a failed first reading
+        await plug.check(MAC, None, "")
+    assert kept.value.secret == TOKEN
+    wizard.down = False
     reading, secret = await plug.check(MAC, None, "")
     assert (reading.watts, reading.kwh, secret) == (123, 45.6, TOKEN)
     assert reading.details.values["switch"] is True and reading.details.values["signal"] == -60
@@ -450,6 +493,34 @@ def test_power_strip_switch_is_never_guessed():
     assert switch is None and details.actions == ()
     details, switch = sockets.ha_details("pair:sensor.strip_2", device, states, Reading(1))
     assert switch == "switch.strip_2" and details.actions
+    # A lone switch can be something else, like the cloud connection of a meter.
+    device = {"entities": ["switch.p1_cloud"]}
+    states = {"switch.p1_cloud": {"state": "on", "attributes": {}}}
+    assert sockets.ha_details("pair:sensor.p1", device, states, Reading(1))[1] is None
+    states["switch.p1_cloud"]["attributes"]["device_class"] = "outlet"
+    assert sockets.ha_details("pair:sensor.p1", device, states, Reading(1))[1]
+
+
+@pytest.mark.anyio
+async def test_home_assistant_asks_again_after_a_failure_and_reads_a_late_sensor():
+    fake, failing = FakeHome(), [True]
+
+    def handle(request):
+        if failing[0] and request.url.path == "/api/template":
+            return httpx.Response(503)
+        answer = fake.handle(request)
+        if request.url.path == "/api/states":
+            [power, *rest] = answer.json()
+            many = [power | {"entity_id": f"sensor.a{i}_power"} for i in range(300)]
+            return httpx.Response(200, json=many + [power, *rest])
+        return answer
+
+    plug = home(SimpleNamespace(handle=handle))
+    source = "pair:sensor.kitchen"
+    reading = (await plug.sample({source: None}))[source]
+    assert reading.watts == 500 and reading.details.model == "" and reading.at
+    failing[0] = False
+    assert (await plug.sample({source: None}))[source].details.model == "Shelly Plug S"
 
 
 # --- linking, switching and history through the API ---------------------------------------------
@@ -505,11 +576,16 @@ def test_switching_needs_permission_and_confirmation(api):
 
     assert command(action="turn_off", confirm=True).json()["detail"] == "switching_off"
     assert command(setting="power_on_state", value="off").json()["detail"] == "switching_off"
+    # Locked on is switching as well: it turns the plug on.
+    api.plugs.latest[uid][0].details.settings["switch_lock"] = "off"
+    assert command(setting="switch_lock", value="on").json()["detail"] == "switching_off"
     assert command(setting="led", value="off").status_code == 200
     assert command(setting="led", value="disco").status_code == 422
     api.client.post(WRITE, json={"action": "edit", "id": uid, "name": "Vriezer",
                                  "kind": "freezer", "switching": True})
     assert command(action="turn_off").json()["detail"] == "confirm_required"
+    api.plugs.latest[uid][0].details.settings["switch_lock"] = "off"
+    assert command(setting="switch_lock", value="on").json()["detail"] == "confirm_required"
     assert api.fake.app["switch:0"]["output"] is True
     assert command(action="turn_off", confirm=True).status_code == 200
     assert api.fake.app["switch:0"]["output"] is False
@@ -518,6 +594,54 @@ def test_switching_needs_permission_and_confirmation(api):
     assert api.log[-1][2] == "Smart plug Vriezer: Turn off"
     api.client.headers.pop("demo")
     assert command(action="turn_on").status_code == 403
+
+
+def test_several_outlets_are_offered_after_the_password(api):
+    api.fake.app["switch:1"] = api.fake.app["switch:0"] | {"id": 1, "apower": 12}
+    api.fake.password = " met spatie "
+
+    def post(action, **kw):
+        return api.client.post(WRITE, json={"action": action, "platform": "shelly", **kw}).json()
+
+    [choice] = post("discover")["options"]
+    options = post("check", id=choice["id"], password=" met spatie ")["options"]
+    assert [o["name"] for o in options] == ["Shelly · 1", "Shelly · 2"]
+    assert post("check", id=options[1]["id"])["watts"] == 12
+    assert post("save", id=options[1]["id"], name="Lamp", kind="other")["id"]
+    assert [t["source"] for t in api.store.targets()] == [MAC + "/switch:1"]
+
+
+def test_plug_replaced_under_a_role_gives_no_answer_until_a_restart(api):
+    from ems.web.routes.roles import plug_watts
+
+    calls = []
+
+    async def watch_only():
+        calls.append(1)
+
+    uid = api.store.save(("Zon", "other", "", ""), "matter", "1/1", None, Reading(0, 5), 1,
+                         purpose="solar")
+    api.plugs.in_role, api.plugs.replaced = lambda _: True, watch_only
+    api.plugs.purposes = {uid: ("solar", "shelly")}
+
+    def post(action, **kw):
+        return api.client.post(WRITE, json={"action": action, "platform": "shelly", **kw}).json()
+
+    [choice] = post("discover")["options"]
+    post("check", id=choice["id"], target=uid, password="geheim")
+    assert post("relink", id=choice["id"], target=uid) == {"id": uid, "restart_required": True}
+    assert calls == [1] and uid in api.plugs.latest
+    assert plug_watts(api.plugs, datetime.now(UTC)) == {}
+
+
+def test_reading_of_a_plug_replaced_meanwhile_is_not_booked(api):
+    store, ts = api.store, NOW.timestamp()
+    uid = store.save(("Was", "washer", "", ""), "matter", "1/1", None, Reading(100, 5), ts)
+    store.relink(uid, "shelly", PLUG, None, Reading(0, 1), ts + 10)
+    store.record({uid: Reading(100, 5.5)}, ts + 60, {uid: ("matter", "1/1")})
+    store.record({uid: Reading(0, 1.25)}, ts + 120, {uid: ("shelly", PLUG)})
+    with store.connection() as db:
+        assert db.execute("SELECT sum(energy) FROM plug_intervals").fetchone()[0] == 0.25
 
 
 def test_password_is_encrypted_and_never_returned(api):

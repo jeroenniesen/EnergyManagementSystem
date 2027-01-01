@@ -55,6 +55,7 @@ type ResponseBody = {
   watts?: number | null;
   kwh?: number | null;
   id?: string;
+  restart_required?: boolean;
 };
 const names = {
   homewizard: "HomeWizard",
@@ -545,7 +546,8 @@ function Wizard({
         return;
       }
       const result: ResponseBody = await r.json();
-      if (action === "discover") {
+      if (action === "discover" || result.options) {
+        type("");
         confirmDistinct(false);
         set(result.options ?? []);
         go(1);
@@ -558,7 +560,12 @@ function Wizard({
         finish(
           action === "remove"
             ? tr("Stekker verwijderd", "Plug removed")
-            : draft.name + tr(" · Opgeslagen", " · Saved"),
+            : result.restart_required
+              ? tr(
+                  "Gekoppeld. Herstart EMS. Daarna kijkt EMS alleen mee tot je opnieuw live gaat.",
+                  "Linked. Restart EMS. After that EMS only watches until you go live again.",
+                )
+              : draft.name + tr(" · Opgeslagen", " · Saved"),
         );
     } catch {
       fail(tr("Geen verbinding met EMS.", "Unable to reach EMS."));

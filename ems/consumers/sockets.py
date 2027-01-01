@@ -25,6 +25,7 @@ from ems.consumers.plug_model import (
     Details,
     Found,
     NeedsAccess,
+    PartialAccess,
     Reading,
     Refused,
     flow,
@@ -153,7 +154,11 @@ class HomeWizard:
         secret = secret or await wizard(ip, source)
         if not secret:
             raise NeedsAccess("confirm")
-        return await wizard(ip, source, secret), secret
+        try:
+            return await wizard(ip, source, secret), secret
+        except (httpx.HTTPError, ValueError):
+            # The button was pressed for this token. Asking for it again would make a second one.
+            raise PartialAccess(secret) from None
 
     async def sample(self, linked):
         if any(serial not in self.addresses for serial in linked):
@@ -315,9 +320,9 @@ def ha_readings(states, now):
         source = "pair:" + key.removesuffix(suffix) if key.endswith(suffix) else key
         old_label, old = result.get(source, (None, Reading()))
         reading = (
-            Reading(value, old.kwh, Details(values={"feed_in": fed_in} if fed_in else {}))
+            Reading(value, old.kwh, Details(values={"feed_in": fed_in} if fed_in else {}), stamp)
             if power
-            else Reading(old.watts, value, old.details)
+            else Reading(old.watts, value, old.details, old.at)
         )
         label = str(attrs.get("friendly_name") or key)[:64]
         result[source] = (label if power else old_label or label, reading)
@@ -366,8 +371,11 @@ def ha_details(source, device, states, reading):
     # A power strip has one switch per outlet. Never guess which one belongs to this sensor.
     switches = [m for m in members if re.fullmatch(r"switch\.[a-z0-9_]+", m)]
     stem = source.removeprefix("pair:").split(".", 1)[1]
-    switch = "switch." + stem if "switch." + stem in switches else (
-        switches[0] if len(switches) == 1 else None)
+    # Nor that a lone switch is the outlet: a meter can have one for its cloud connection.
+    switch = next((s for s in switches if s == "switch." + stem), None) or next(
+        (s for s in switches if len(switches) == 1
+         and ((states.get(s) or {}).get("attributes") or {}).get("device_class") == "outlet"),
+        None)
     on = {"on": True, "off": False}.get((states.get(switch) or {}).get("state", ""))
     if on is not None:
         values["switch"] = on
@@ -414,14 +422,16 @@ class HomeAssistant:
                   if now - self.asked.get(s, -self.DEVICE_SECONDS) >= self.DEVICE_SECONDS]
         if not wanted:
             return
-        self.asked.update(dict.fromkeys(wanted, now))
         try:
             response = await client.post(
                 "/api/template", json={"template": _HA_TEMPLATE % json.dumps(wanted)})
+            if response.status_code in (401, 403):
+                self.asked.update(dict.fromkeys(wanted, now))  # no administrator: ask hourly
             response.raise_for_status()
             found = json.loads(response.text)
         except (httpx.HTTPError, ValueError):
             return
+        self.asked.update(dict.fromkeys(wanted, now))
         if isinstance(found, dict):
             self.devices.update({k: v for k, v in found.items() if isinstance(v, dict)})
 
@@ -434,10 +444,8 @@ class HomeAssistant:
             rows = response.json()
             states = {s.get("entity_id"): s for s in rows if isinstance(s, dict)}
             found = ha_readings(rows, datetime.now(UTC))
-            chosen = {
-                source: _ha_sensor(source, states)
-                for source in list(found)[:256] if only is None or source in only
-            }
+            wanted = list(found)[:256] if only is None else [s for s in found if s in only]
+            chosen = {source: _ha_sensor(source, states) for source in wanted}
             await self._registry(client, [s for s in chosen.values() if s])
         result = {}
         for source, sensor in chosen.items():
@@ -446,7 +454,7 @@ class HomeAssistant:
             self.switches.pop(source, None)
             if device:
                 details, switch = ha_details(source, device, states, reading)
-                reading = Reading(reading.watts, reading.kwh, details)
+                reading = Reading(reading.watts, reading.kwh, details, reading.at)
                 if details.actions:
                     self.switches[source] = switch
             result[source] = (label, reading)

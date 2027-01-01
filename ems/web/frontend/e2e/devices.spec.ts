@@ -26,7 +26,7 @@ const overview = {
     device("solar", "solar", "Zonnepanelen", [entity("power", "Vermogen", null)], { state: "missing" }),
     device("plug-a", "plug", "Droger op zolder met een lange naam", [entity("power", "Vermogen", 85), entity("switch", "Schakelaar", null, "", true, w("Aan", "On"))], {
       brand: "Shelly", plug: "a", purpose: "appliance", switching: true,
-      settings: [{ key: "power_on_state", name: w("Na stroomuitval"), value: "restore", allowed: true,
+      settings: [{ key: "power_on_state", name: w("Na stroomuitval"), value: "restore", confirm: "off", allowed: true,
         options: [{ key: "restore", name: w("Laatste stand") }, { key: "off", name: w("Uit") }] }],
       actions: [{ key: "turn_off", name: w("Zet uit"), confirm: true, allowed: true }],
     }),

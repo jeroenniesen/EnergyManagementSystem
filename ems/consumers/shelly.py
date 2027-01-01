@@ -34,6 +34,7 @@ from ems.consumers.plug_model import (
     NeedsAccess,
     Reading,
     Refused,
+    Resolved,
     flow,
     known,
     number,
@@ -54,6 +55,7 @@ _APPS = {
     "AZPlug": "AZ Plug",
     "PlusPlugS": "Plus Plug S",
 }
+LOCKED = "locked"  # stands for the outlets of a device that first wants its password
 _START = {"restore_last": "restore", "on": "on", "off": "off"}
 
 
@@ -147,6 +149,7 @@ class Shelly:
         self._digest: dict[str, tuple[str, httpx.DigestAuth]] = {}
         self._settings: dict[str, tuple[object, dict]] = {}
         self._denied: dict[str, float] = {}
+        self._silent: set[str] = set()  # did not answer on its known address
         self._located = -LOCATE_SECONDS * 2.0
 
     # --- transport ---------------------------------------------------------------------------
@@ -197,9 +200,10 @@ class Shelly:
         for host in await asyncio.gather(*map(look, sorted(found)[:64]), return_exceptions=True):
             if isinstance(host, Host):
                 self._hosts[host.info["mac"].lower()] = host
+                self._silent.discard(host.info["mac"].lower())
 
     async def _host(self, mac: str, *, now: bool = False) -> Host:
-        if mac not in self._hosts and (
+        if (mac not in self._hosts or mac in self._silent) and (
             now or time.monotonic() - self._located >= LOCATE_SECONDS
         ):
             await self.locate()
@@ -239,9 +243,14 @@ class Shelly:
             # An address can move to another plug. Never book its use on this appliance.
             if status["sys"]["mac"].lower() != mac:
                 raise ValueError("mac")
-        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+        except httpx.HTTPError:
+            # One missed answer. Try the same address again until a search finds another.
+            self._silent.add(mac)
+            raise
+        except (ValueError, TypeError, KeyError, AttributeError):
             self._hosts.pop(mac, None)
             raise
+        self._silent.discard(mac)
         return host, status
 
     async def _config(self, mac, host, secret, channel, revision) -> dict:
@@ -251,6 +260,7 @@ class Shelly:
         if kept and revision is not None and kept[0] == revision:
             return kept[1]
         result: dict[str, str] = {}
+        complete = True
         if channel.startswith("switch:"):
             try:
                 config = await self._call(
@@ -258,15 +268,20 @@ class Shelly:
                 )
                 if config["initial_state"] in _START:
                     result["power_on_state"] = _START[config["initial_state"]]
-            except (Refused, KeyError, TypeError):
+            except Refused as exc:
+                complete = exc.code != "throttled"
+            except (KeyError, TypeError):
                 pass
         try:
             led = (await self._call(mac, host, secret, "PLUGS_UI.GetConfig"))["leds"]["mode"]
             if led in ("power", "switch", "off"):
                 result["led"] = led
-        except (Refused, KeyError, TypeError):
-            pass  # a built-in relay has no light ring
-        self._settings[source] = (revision, result)
+        except Refused as exc:  # a built-in relay has no light ring
+            complete = complete and exc.code != "throttled"
+        except (KeyError, TypeError):
+            pass
+        if complete:
+            self._settings[source] = (revision, result)
         return result
 
     async def _reading(self, mac, host, secret, status, channel) -> Reading:
@@ -290,7 +305,11 @@ class Shelly:
             try:
                 status = await self._call(mac, host, secret, "Shelly.GetStatus")
             except AccessDenied:
-                result[mac + "/switch:0"] = Found(label, Reading(), locked=True)
+                # Its outlets are only known after the password. Linked ones already are.
+                known = [k for k in linked if k.startswith(mac + "/")] or [mac + "/" + LOCKED]
+                for source in known:
+                    suffix = f" · {int(source.split(':')[1]) + 1}" if len(known) > 1 else ""
+                    result[source] = Found(label + suffix, Reading(), locked=True)
                 return
             outlets = channels(status)
             for channel in outlets:
@@ -323,7 +342,10 @@ class Shelly:
                 raise Refused("wrong_password") from None
             raise NeedsAccess("password") from None
         self._denied.pop(mac, None)
-        if channel not in channels(status):
+        outlets = channels(status)
+        if channel == LOCKED and outlets:
+            raise Resolved([f"{mac}/{c}" for c in outlets], secret)
+        if channel not in outlets:
             raise Refused("no_measurements")
         return await self._reading(mac, host, secret, status, channel), secret
 
@@ -333,7 +355,7 @@ class Shelly:
         for source in linked:
             groups.setdefault(source.split("/")[0], []).append(source)
         # Settle the address question once, before the plugs are read side by side.
-        if any(m not in self._hosts for m in groups) and (
+        if any(m not in self._hosts or m in self._silent for m in groups) and (
             time.monotonic() - self._located >= LOCATE_SECONDS
         ):
             await self.locate()

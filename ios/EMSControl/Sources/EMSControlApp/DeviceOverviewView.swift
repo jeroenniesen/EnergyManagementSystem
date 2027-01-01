@@ -115,7 +115,7 @@ private struct DeviceDetail: View {
     @State private var busy = false
     @State private var note = ""
     @State private var turningOff: DeviceOverview.Action?
-    @State private var stayingOff: DeviceOverview.Setting?
+    @State private var risky: DeviceOverview.Setting?
 
     private var device: DeviceOverview.Device? { overview?.devices.first { $0.id == id } }
 
@@ -161,8 +161,8 @@ private struct DeviceDetail: View {
                         get: { setting.value },
                         set: { value in
                             guard value != setting.value else { return }
-                            if setting.key == "power_on_state" && value == "off" {
-                                stayingOff = setting
+                            if setting.confirm == value {
+                                risky = setting
                             } else {
                                 send(PlugCommand(id: plug, setting: setting.key, value: value, confirm: false), client)
                             }
@@ -198,13 +198,16 @@ private struct DeviceDetail: View {
                 }
             }
             .confirmationDialog(
-                goalText("Na een stroomstoring blijft dit apparaat dan uit.",
-                         "After a power cut this device then stays off."),
-                isPresented: Binding(get: { stayingOff != nil }, set: { if !$0 { stayingOff = nil } }),
-                titleVisibility: .visible, presenting: stayingOff
+                risky?.key == "switch_lock"
+                    ? goalText("De stekker gaat dan aan en kan niet meer uit.",
+                               "The plug then turns on and cannot be turned off.")
+                    : goalText("Na een stroomstoring blijft dit apparaat dan uit.",
+                               "After a power cut this device then stays off."),
+                isPresented: Binding(get: { risky != nil }, set: { if !$0 { risky = nil } }),
+                titleVisibility: .visible, presenting: risky
             ) { setting in
-                Button(goalText("Uit laten", "Stay off"), role: .destructive) {
-                    send(PlugCommand(id: plug, setting: setting.key, value: "off", confirm: true), client)
+                Button(goalText("Doorgaan", "Continue"), role: .destructive) {
+                    send(PlugCommand(id: plug, setting: setting.key, value: setting.confirm, confirm: true), client)
                 }
             }
         }

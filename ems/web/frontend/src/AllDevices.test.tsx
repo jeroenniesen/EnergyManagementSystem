@@ -12,7 +12,7 @@ const plug: HomeDevice = {
   room: "", state: "fresh", parts: [], plug: "a", purpose: "appliance", switching: false,
   entities: [entity("power", 85), entity("voltage", 231, { unit: "V", extra: true })],
   settings: [{ key: "power_on_state", name: { nl: "Na stroomuitval", en: "After a power cut" },
-    value: "restore", allowed: false, options: [{ key: "restore", name: { nl: "Laatste", en: "Last" } }] }],
+    value: "restore", confirm: "off", allowed: false, options: [{ key: "restore", name: { nl: "Laatste", en: "Last" } }] }],
   actions: [{ key: "turn_off", name: { nl: "Zet uit", en: "Turn off" }, confirm: true, allowed: false }],
 };
 

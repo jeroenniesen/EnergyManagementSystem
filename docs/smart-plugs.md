@@ -14,7 +14,7 @@ EMS gebruikt de live apparaatinstelling en de ingestelde P1-meter. Je kunt maxim
 - **Shelly**. Tweede generatie en nieuwer, met vermogensmeting, zoals de Plug S Gen3. EMS vindt de stekker via mDNS en leest hem rechtstreeks via de lokale API. Stel hem eerst in met de Shelly-app en kies daar een wachtwoord. Nieuwe exemplaren kunnen zich kort na het inschakelen vergrendelen als je dat niet doet. EMS vraagt het wachtwoord één keer en bewaart het versleuteld. Gebruikt de stekker https, dan legt EMS zijn certificaat vast. Verandert dat certificaat of het wachtwoord, dan stopt EMS met lezen tot je de stekker opnieuw koppelt.
 - **HomeWizard Energy Socket**. HomeWizard noemt de lokale API v2 voor deze stekker nog bèta. De stekker moet de lokale API v2 ondersteunen en op het netwerk van de EMS-host vindbaar zijn via mDNS. Kies de stekker, druk op de fysieke knop wanneer EMS daarom vraagt en controleer binnen 30 seconden opnieuw. EMS controleert het apparaatcertificaat tegen de [HomeWizard CA](https://api-documentation.homewizard.com/docs/v2/authorization/) en het serienummer. Het lokale toegangstoken wordt versleuteld opgeslagen. Verwijderen in EMS wist de lokale gegevens. Ook na een afgebroken koppeling kan de gebruiker `local/ems-monitor` op de stekker blijven bestaan. Trek die zo nodig op het apparaat in. Opnieuw autoriseren onder dezelfde naam vervangt het eerdere token.
 - **Aqara via Matter**. Voeg de stekker vooraf toe aan een Matter Server op dezelfde computer als EMS. De adapter leest beschikbare eindpunten via `ws://127.0.0.1:5580/ws`. EMS verzorgt geen Matter-koppeling met een QR-code. Controleer of het specifieke model via deze route werkelijk vermogen of cumulatieve energie meldt. De controller bepaalt hoe actueel zijn gegevens zijn.
-- **Home Assistant**. Gebruik de bestaande Home Assistant-koppeling. Kies alleen een sensor die één apparaat meet. EMS accepteert watt, kilowatt en oplopende tellers in Wh of kWh. Meldingen ouder dan tien minuten vallen af. Sensoren met dezelfde basisnaam en de uitgangen `_power` en `_energy` verschijnen samen. Bij andere namen kies je één bron, bij voorkeur de teller.
+- **Home Assistant**. Gebruik de bestaande Home Assistant-koppeling. Kies alleen een sensor die één apparaat meet. EMS accepteert watt, kilowatt en oplopende tellers in Wh of kWh. Meldingen ouder dan tien minuten vallen af. Sensoren met dezelfde basisnaam en de uitgangen `_power` en `_energy` verschijnen samen. Bij andere namen kies je één bron, bij voorkeur de teller. Geeft Home Assistant een vermogen minder dan elke twee minuten door, gebruik die sensor dan niet voor zonnepanelen of de auto in de apparaatrollen. EMS ziet zo'n oude waarde als onbekend.
 
 ## Zo lees je de cijfers
 
@@ -38,15 +38,15 @@ Kies bij het toevoegen **Een apparaat**, **Het laden van de auto** of **Zonnepan
 
 | | Shelly | HomeWizard | Matter | Home Assistant |
 |---|---|---|---|---|
-| Aan en uit | ja | ja | ja | als de schakelaar bij hetzelfde apparaat hoort |
+| Aan en uit | ja | ja | ja | als de schakelaar dezelfde naam heeft of een stopcontact is |
 | Na stroomuitval | ja | nee | als het model dat heeft | nee |
 | Lampje | ja | laten knipperen | nee | nee |
 | Vergrendeld op aan | nee | ja | nee | nee |
 
-Schakelen staat per stekker uit tot je het toestaat bij **Apparaat beheren**. Uitzetten vraagt altijd een bevestiging. Schakelen en instellen kan alleen thuis als beheerder en staat in het logboek. Voor de extra gegevens en het schakelen via Home Assistant is een token van een beheerder nodig. Zonder dat token blijft het meten werken.
+Schakelen staat per stekker uit tot je het toestaat bij **Apparaat beheren**. Dat geldt ook voor *Na stroomuitval* en *Vergrendeld op aan*, want die kunnen de stekker ook aan- of uitzetten. Uitzetten vraagt altijd een bevestiging. Schakelen en instellen kan alleen thuis als beheerder en staat in het logboek. Voor de extra gegevens en het schakelen via Home Assistant is een token van een beheerder nodig. Zonder dat token blijft het meten werken.
 
 ## Opnieuw koppelen, vervangen en verwijderen
 
-- **Opnieuw koppelen of vervangen** geeft een stekker een nieuw wachtwoord of token, of zet een andere stekker op zijn plek. Naam en geschiedenis blijven. Bij een andere stekker begint de teller opnieuw en staat schakelen weer uit.
+- **Opnieuw koppelen of vervangen** geeft een stekker een nieuw wachtwoord of token, of zet een andere stekker op zijn plek. Naam en geschiedenis blijven. Bij een andere stekker begint de teller opnieuw en staat schakelen weer uit. Rekent EMS met die stekker, dan gaat EMS terug naar **Alleen meekijken** en telt de nieuwe stekker pas mee na een herstart.
 - Bij **Verwijderen** kies je of de meetgeschiedenis blijft. Een stekker waarmee EMS rekent kun je pas verwijderen als je een andere bron hebt gekozen.
 - Dezelfde stekker via twee platformen herkent EMS aan het hardwareadres. Kent een platform dat adres niet, dan vraagt EMS je om het te bevestigen.

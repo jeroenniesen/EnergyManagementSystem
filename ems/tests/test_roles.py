@@ -300,17 +300,61 @@ def test_new_address_of_the_same_meter_is_not_a_new_meter(tmp_path):
     assert replaced({"meters.solar_ip": ""}) is True
     assert replaced({"meters.solar_ip": "192.168.1.2"}, "other") is False
     assert replaced({"battery.indevolt_ip": "192.168.1.9"}) is True
-    shadow = SimpleNamespace(config=Config())
+    # Chosen but not restarted yet counts as well.
+    assert replaced({"meters.solar_ip": ""}, instance=Roles(house.state, {"grid"})) is True
+    house.state.put(CONFIG_KEY, Config().dump())
+    shadow = Roles(house.state, {"grid"})
     assert replaced({"battery.indevolt_ip": "192.168.1.9"}, instance=shadow) is False
+
+
+def test_identity_is_kept_for_a_meter_that_was_offline_and_after_a_replacement(tmp_path):
+    house = House(tmp_path, leading=True)
+    house.state.put(routes.SERIALS_KEY, {"meters.p1_ip": "p"})
+    ips = {"meters.p1_ip": "192.168.1.1", "meters.solar_ip": "192.168.1.2"}
+
+    def keep(**kw):
+        asyncio.run(routes.remember(house.roles, ips, ask=lambda ip: "new" + ip[-1], **kw))
+        return house.state.get(routes.SERIALS_KEY)
+
+    assert keep(only_missing=True) == {"meters.p1_ip": "p", "meters.solar_ip": "new2"}
+    assert keep() == {"meters.p1_ip": "new1", "meters.solar_ip": "new2"}
+
+
+def test_proof_belongs_to_the_devices_that_were_read(api, monkeypatch):
+    proven(api, monkeypatch)
+    settings = {"meters.p1_ip": "192.168.1.1", "battery.indevolt_ip": "192.168.1.3"}
+    api.house.roles.identity = routes.settings_fingerprint(settings)
+    assert choose(api).json()["detail"] == "restart_first"
+    first = Roles(api.house.state, {"grid"}, identity="one")
+    first.evidence.since = NOW.isoformat()
+    api.house.state.put(EVIDENCE_KEY, vars(first.evidence))
+    assert Roles(api.house.state, {"grid"}, identity="one").evidence.since
+    assert not Roles(api.house.state, {"grid"}, identity="two").evidence.since
+
+
+def test_source_and_settings_give_the_same_identity(tmp_path):
+    from ems.sources.indevolt import IndevoltClusterReader, IndevoltReadClient
+    from ems.sources.live import HomeWizardMeter
+
+    settings = {"meters.p1_ip": " 192.168.1.1", "meters.solar_ip": "192.168.1.2",
+                "battery.indevolt_ip": "192.168.1.3", "battery.indevolt_ips_extra": "192.168.1.4"}
+    source = LiveSource(
+        p1=HomeWizardMeter("192.168.1.1"), solar=HomeWizardMeter("192.168.1.2"),
+        battery=IndevoltClusterReader(
+            [IndevoltReadClient("192.168.1.3"), IndevoltReadClient("192.168.1.4")]))
+    roles.attach(source, str(tmp_path / "x.sqlite"))
+    assert source.roles.identity == routes.settings_fingerprint(settings)
 
 
 def test_only_recent_solar_and_car_plugs_count():
     plugs = SimpleNamespace(
+        unchecked=set(),
         purposes={"a": ("solar", "shelly"), "b": ("car", "matter"), "c": ("appliance", "ha"),
-                  "d": ("solar", "matter")},
+                  "d": ("solar", "matter"), "e": ("car", "ha")},
         latest={"a": (Reading(0, 1, Details(values={"feed_in": 310.0})), NOW),
                 "b": (Reading(2000, 1), NOW), "c": (Reading(50, 1), NOW),
-                "d": (Reading(100, 1), NOW - timedelta(seconds=151))})
+                "d": (Reading(100, 1), NOW - timedelta(seconds=151)),
+                "e": (Reading(900, 1, at=NOW - timedelta(seconds=300)), NOW)})
     assert routes.plug_watts(plugs, NOW) == {"a": 310, "b": 2000}
 
 

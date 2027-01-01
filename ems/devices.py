@@ -12,8 +12,15 @@ from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from ems.consumers.plug_model import ACTIONS, SETTINGS, SWITCH_ACTIONS, production
+from ems.consumers.plug_model import (
+    ACTIONS,
+    POWER_SETTINGS,
+    SETTINGS,
+    SWITCH_ACTIONS,
+    production,
+)
 from ems.freshness import DEFAULT_STALE_AFTER_S, Freshness, classify
+from ems.meter_counters import counters_from_payload
 
 Text = dict[str, str]
 
@@ -227,19 +234,38 @@ def metered(
     live: bool,
     payloads: Mapping[str, Mapping[str, Any]] | None = None,
     probed: tuple[Any, datetime] | None = None,
+    own: bool = False,
 ) -> list[dict]:
     """Grid meter, solar meter, car meter and battery from one shared reading."""
     sample, at, fresh = observation or (None, None, frozenset())
 
     def signal(key: str, attribute: str, name: str) -> dict:
+        if key in meters:
+            return entity(name, meters[key], at, now)
         # The sample repeats an old value, or 0, for a device that did not answer.
         value = getattr(sample, attribute, None) if key in fresh else None
         return entity(name, value, at, now)
 
+    # With device roles leading, the sample holds the total of a role. This list shows the meter.
+    meters: dict[str, float | None] = {}
+    registers_ = list(getattr(sample, "meter_counters", ()))
+    if own:
+        fresh = set(fresh) - {"solar", "ev"}
+        registers_ = [c for c in registers_ if c.meter == "p1"]
+        for key, meter, direction in (("solar", "solar", -1), ("ev", "car", 1)):
+            payload = (payloads or {}).get(meter)
+            watts = payload.get("active_power_w") if payload else None
+            known = type(watts) in (int, float)
+            meters[key] = max(0.0, direction * watts) if known else None
+            if payload and known:
+                fresh.add(key)
+                counted = counters_from_payload(meter, payload)
+                registers_ += [counted] if counted else []
+
     def extras(meter: str, key: str) -> list[dict]:
         return _meter_extras((payloads or {}).get(meter) if key in fresh else None, at, now)
 
-    counters = {c.meter: c for c in getattr(sample, "meter_counters", ())}
+    counters = {c.meter: c for c in registers_}
 
     def registers(meter: str, **fields: str) -> list[dict]:
         counter = counters.get(meter)
@@ -427,7 +453,7 @@ def plugs(rows: Iterable[Mapping[str, Any]], now: datetime,
                 entities.append(entity("firmware", None, seen, now, stale=offline,
                                        text=words(details.firmware, details.firmware)))
             switching = bool(row.get("switching"))
-            settings = [_setting(k, v) | {"allowed": switching or k != "power_on_state"}
+            settings = [_setting(k, v) | {"allowed": switching or k not in POWER_SETTINGS}
                         for k, v in details.settings.items() if k in SETTINGS]
             actions = [{"key": k, "name": words(*ACTIONS[k]), "confirm": k == "turn_off",
                         "allowed": switching or k not in SWITCH_ACTIONS}
@@ -444,6 +470,7 @@ def plugs(rows: Iterable[Mapping[str, Any]], now: datetime,
 def _setting(key: str, value: str) -> dict:
     name, options = SETTINGS[key]
     return {"key": key, "name": words(*name), "value": value,
+            "confirm": POWER_SETTINGS.get(key, ""),  # this choice needs a second tap
             "options": [{"key": k, "name": words(*label)} for k, label in options.items()]}
 
 
