@@ -348,14 +348,23 @@ private struct WeekBill: View {
                     if let buy = week.buy, let credit = week.credit {
                         LabeledContent(goalText("Stroom gekocht", "Electricity imported"), value: money(buy))
                         LabeledContent(goalText("Waarde teruglevering", "Export credit"), value: money(credit))
+                        if week.refund != 0 {
+                            LabeledContent(goalText("Teruggave energiebelasting · schatting", "Energy tax refund · estimate"),
+                                           value: money(week.refund))
+                        }
                         if let grid = week.grid {
-                            let split = (100 * (grid - buy + credit)).rounded() / 100
+                            let split = (100 * (grid - buy + credit + week.refund)).rounded() / 100
                             if split != 0 {
                                 LabeledContent(goalText("Afrondingsverschil", "Rounding difference"), value: money(split))
                             }
                         }
-                        Text(goalText("Inkoop min teruglevering geeft de netkosten. Bedragen zijn per dag afgerond.",
-                                      "Grid cost is imports minus export credit. Amounts are rounded daily."))
+                        if week.refund != 0 {
+                            Text(goalText("Inkoop min teruglevering en teruggave geeft de netkosten. De teruggave geldt alleen voor netstroom die je accu heeft teruggeleverd. Bedragen zijn per dag afgerond.",
+                                          "Grid cost is imports minus export credit and refund. The refund only covers grid power your battery fed back. Amounts are rounded daily."))
+                        } else {
+                            Text(goalText("Inkoop min teruglevering geeft de netkosten. Bedragen zijn per dag afgerond.",
+                                          "Grid cost is imports minus export credit. Amounts are rounded daily."))
+                        }
                     } else {
                         Text(goalText("De uitsplitsing van inkoop en teruglevering ontbreekt voor deze periode.",
                                       "No import and export split for this period."))

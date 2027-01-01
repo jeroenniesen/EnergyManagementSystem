@@ -1220,7 +1220,7 @@ _FINANCE_CALC_VERSION = 6  # B-36 savings breakdown (solar / avoided-expensive /
 def finance_version(day: str) -> int:
     """Formula version of one local day. Days from 2027 on are valued without net metering and have
     their own version, so a change there never recomputes settled days before it."""
-    return _FINANCE_CALC_VERSION + 2 * int(day >= saldering.SALDERING_END.isoformat())
+    return _FINANCE_CALC_VERSION + 3 * int(day >= saldering.SALDERING_END.isoformat())
 
 
 def _partly_purged(cached: dict | None, fresh: dict) -> bool:
@@ -6636,6 +6636,10 @@ def create_app(
             "export_fee_eur_per_kwh": number("grid_fees.export_fee_eur_per_kwh", 0.0),
         }
 
+    def _battery_size() -> dict[str, float]:
+        return {"usable_kwh": float(settings_cache.get("battery.usable_kwh", 10.8)),
+                "min_reserve_soc": float(settings_cache.get("battery.min_reserve_soc", 10.0))}
+
     def _attach_vs_auto(
         day_label: str, data: dict, raw: list[dict], price_rows: list[dict],
     ) -> dict:
@@ -6729,7 +6733,7 @@ def create_app(
                     def compute(basis: dict | None, *, day=day, rows=rows, begin=begin):
                         return day_finance(
                             rows, price_by_day[day], day=day, meter_quarters=basis,
-                            **_tariff_args(day),
+                            **_tariff_args(day), **_battery_size(),
                             window_start=begin, window_end=begin + timedelta(days=1), **tariff)
 
                     days.append(meter_check_day(
@@ -6782,7 +6786,7 @@ def create_app(
         quarters = (await _meter_quarters(cur, q_end)
                     if settings_cache.get("history.money_from_meter") else None)
         f = day_finance(raw, price_rows, day=day_label, meter_quarters=quarters,
-                        **_tariff_args(day_label),
+                        **_tariff_args(day_label), **_battery_size(),
                         window_start=cur, window_end=q_end,
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds()).to_dict()
@@ -6859,7 +6863,7 @@ def create_app(
                     f = day_finance(
                         day_raw, day_prices, meter_quarters=quarters,
                         day=day_label,
-                        **_tariff_args(day_label),
+                        **_tariff_args(day_label), **_battery_size(),
                         window_start=cur, window_end=min(nxt, q_end),
                         sample_interval_seconds=_sample_cadence_seconds(),
                         max_hold_seconds=2 * _sample_cadence_seconds(),

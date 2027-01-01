@@ -22,6 +22,17 @@ test("show signed credits, losses and incomplete historical splits",()=>{
   expect(noCar).toContain("uitsplitsing");
 });
 
+test("an energy tax refund explains the lower grid cost; days without one add nothing",()=>{
+  const day={day:"2027-01-04",has_data:true,baseline_cost_eur:1.75,grid_cost_eur:1.7,
+    import_cost_eur:2,export_credit_eur:0.1,tax_refund_eur:0.2,battery_cost_eur:0.1,saved_eur:-0.05};
+  const html=renderToStaticMarkup(<Bill days={[day]}/>);
+  expect(html).toContain("Teruggave energiebelasting");
+  expect(html).not.toContain("Afrondingsverschil");
+  const before={...day,day:"2027-01-03",grid_cost_eur:1.9,tax_refund_eur:undefined,saved_eur:-0.25};
+  expect(homeWeek([before,day]).refund).toBe(0.2);
+  expect(renderToStaticMarkup(<Bill days={[before]}/>)).not.toContain("Teruggave");
+});
+
 test("show the frozen comparison separately from a reward and skip unsupported comparisons",()=>{
   const session={departure:"2026-03-29T05:00:00Z",target:80,reason:null,charge_estimate:0.35,charge_actual:0.65,
     reached:"2026-03-29T05:01:00Z",measured_eur:1.1,planned_eur:0.9,receipt:{fee:44},
