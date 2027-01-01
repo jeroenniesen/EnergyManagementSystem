@@ -286,6 +286,7 @@ class Roles:
         self.plugs: Callable[[], Mapping[str, float]] = dict
         self.lock = threading.Lock()
         self.broken = False
+        self.pending = False  # another choice was saved and waits for a restart
         try:
             self.config = Config.parse(state.get(CONFIG_KEY))
         except Exception:

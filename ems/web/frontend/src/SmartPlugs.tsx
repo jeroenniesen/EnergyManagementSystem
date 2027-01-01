@@ -546,6 +546,7 @@ function Wizard({
         return;
       }
       const result: ResponseBody = await r.json();
+      if (result.restart_required) window.dispatchEvent(new Event("ems:restart-needed"));
       if (action === "discover" || result.options) {
         type("");
         confirmDistinct(false);

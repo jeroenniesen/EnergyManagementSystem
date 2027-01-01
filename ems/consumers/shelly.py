@@ -133,6 +133,8 @@ def reading(status: Mapping, channel: str, info: Mapping, settings: Mapping) -> 
             settings=dict(settings),
             actions=SWITCH_ACTIONS if channel.startswith("switch:") else (),
             hardware=str(info.get("mac") or "").lower(),
+            # Older plugs, like the Plus Plug S, count both directions as use.
+            directional="ret_aenergy" in part,
         ),
     )
 
@@ -148,7 +150,8 @@ class Shelly:
         self._hosts: dict[str, Host] = {}
         self._digest: dict[str, tuple[str, httpx.DigestAuth]] = {}
         self._settings: dict[str, tuple[object, dict]] = {}
-        self._denied: dict[str, float] = {}
+        # Per password, so a stored old one never blocks the new one.
+        self._denied: dict[tuple[str, str | None], float] = {}
         self._silent: set[str] = set()  # did not answer on its known address
         self._located = -LOCATE_SECONDS * 2.0
 
@@ -341,7 +344,7 @@ class Shelly:
             if password:
                 raise Refused("wrong_password") from None
             raise NeedsAccess("password") from None
-        self._denied.pop(mac, None)
+        self._denied.pop((mac, secret), None)
         outlets = channels(status)
         if channel == LOCKED and outlets:
             raise Resolved([f"{mac}/{c}" for c in outlets], secret)
@@ -351,20 +354,20 @@ class Shelly:
 
     async def sample(self, linked):
         result: dict[str, Reading | AccessDenied] = {}
-        groups: dict[str, list[str]] = {}
-        for source in linked:
-            groups.setdefault(source.split("/")[0], []).append(source)
+        groups: dict[tuple[str, str | None], list[str]] = {}
+        for source, key in linked.items():
+            groups.setdefault((source.split("/")[0], key), []).append(source)
         # Settle the address question once, before the plugs are read side by side.
-        if any(m not in self._hosts or m in self._silent for m in groups) and (
+        if any(m not in self._hosts or m in self._silent for m, _ in groups) and (
             time.monotonic() - self._located >= LOCATE_SECONDS
         ):
             await self.locate()
 
-        async def read(mac, sources):
-            if time.monotonic() < self._denied.get(mac, 0):
+        async def read(key, sources):
+            mac, secret = key
+            if time.monotonic() < self._denied.get(key, 0):
                 result.update(dict.fromkeys(sources, AccessDenied()))
                 return
-            secret = linked[sources[0]]
             try:
                 host, status = await self._status(mac, secret)
                 for source in sources:
@@ -372,7 +375,7 @@ class Shelly:
                     if channel in channels(status):
                         result[source] = await self._reading(mac, host, secret, status, channel)
             except AccessDenied as exc:
-                self._denied[mac] = time.monotonic() + DENIED_SECONDS
+                self._denied[key] = time.monotonic() + DENIED_SECONDS
                 result.update(dict.fromkeys(sources, exc))
 
         await asyncio.gather(*(read(*g) for g in groups.items()), return_exceptions=True)

@@ -28,6 +28,7 @@ from ems.consumers.plug_model import (
     Reading,
     Refused,
     Resolved,
+    production,
 )
 from ems.consumers.shelly import Host, Shelly
 from ems.web.routes.plugs import Plugs
@@ -182,6 +183,24 @@ async def test_shelly_feeding_in_uses_nothing(found):
     fake.app["switch:0"]["apower"] = -310.0
     reading = (await adapter(fake).sample({PLUG: None}))[PLUG]
     assert reading.watts == 0 and reading.details.values["feed_in"] == 310
+
+
+@pytest.mark.anyio
+async def test_shelly_without_direction_shows_solar_as_a_plain_amount(found):
+    fake = FakeShelly()
+    plug = adapter(fake)
+    assert production((await plug.sample({PLUG: None}))[PLUG]) == 0  # its own use at night
+    del fake.app["switch:0"]["ret_aenergy"]
+    assert production((await plug.sample({PLUG: None}))[PLUG]) == 85.3
+
+
+@pytest.mark.anyio
+async def test_shelly_old_password_does_not_block_the_new_one(found):
+    plug = adapter(FakeShelly("nieuw"))
+    old, new = (json.dumps({"password": p}) for p in ("oud", "nieuw"))
+    for _ in range(2):
+        assert isinstance((await plug.sample({PLUG: old}))[PLUG], AccessDenied)
+    assert (await plug.sample({PLUG: new}))[PLUG].watts == 85.3
 
 
 @pytest.mark.anyio
@@ -609,6 +628,53 @@ def test_several_outlets_are_offered_after_the_password(api):
     assert post("check", id=options[1]["id"])["watts"] == 12
     assert post("save", id=options[1]["id"], name="Lamp", kind="other")["id"]
     assert [t["source"] for t in api.store.targets()] == [MAC + "/switch:1"]
+
+
+def test_new_password_reaches_every_outlet_of_the_device(api):
+    api.fake.app["switch:1"] = api.fake.app["switch:0"] | {"id": 1}
+    other = api.store.save(("Lamp", "other", "", ""), "shelly", MAC + "/switch:1",
+                           json.dumps({"password": "oud"}), Reading(1, 1), 1)
+    asyncio.run(api.plugs.sample())
+    assert other in api.plugs.credential_failures
+
+    def post(action, **kw):
+        return api.client.post(WRITE, json={"action": action, "platform": "shelly", **kw}).json()
+
+    [choice] = post("discover")["options"]
+    post("check", id=choice["id"], target=other, password="geheim")
+    api.store.save(("TV", "tv", "", ""), "shelly", PLUG, json.dumps({"password": "oud"}),
+                   Reading(1, 1), 1)
+    post("relink", id=choice["id"], target=other)
+    for source in (PLUG, MAC + "/switch:1"):
+        assert json.loads(api.store.credential(source, "shelly"))["password"] == "geheim"
+
+
+def test_plug_moves_from_home_assistant_to_its_own_connection(api):
+    api.fake.password = ""
+    uid = api.store.save(("TV", "tv", "", ""), "ha", "pair:sensor.tv", None, Reading(1, 1), 1)
+    api.store.details(uid, hardware=MAC)
+
+    def options(**kw):
+        return api.client.post(WRITE, json={
+            "action": "discover", "platform": "shelly", **kw}).json()["options"]
+
+    assert options()[0]["used"] is True
+    assert options(target=uid)[0]["used"] is False
+
+
+def test_saving_never_claims_success_when_access_was_lost(api):
+    api.fake.password = ""
+
+    def post(action, **kw):
+        return api.client.post(WRITE, json={"action": action, "platform": "shelly", **kw})
+
+    [choice] = post("discover").json()["options"]
+    assert post("check", id=choice["id"]).is_success
+    api.plugs.pending[choice["id"]]["ts"] -= 200
+    api.fake.password = "net ingesteld"
+    answer = post("save", id=choice["id"], name="Lamp", kind="other")
+    assert (answer.status_code, answer.json()["detail"]) == (409, "expired")
+    assert api.store.targets() == []
 
 
 def test_plug_replaced_under_a_role_gives_no_answer_until_a_restart(api):

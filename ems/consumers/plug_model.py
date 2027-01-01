@@ -56,6 +56,7 @@ class Details:
     settings: Mapping[str, str] = field(default_factory=dict)
     actions: tuple[str, ...] = ()
     hardware: str = ""
+    directional: bool = False  # the meter tells use and feed-in apart
 
 
 @dataclass(frozen=True)
@@ -95,15 +96,15 @@ def flow(watts) -> tuple[float | None, float | None]:
     return max(0.0, value), max(0.0, -value)
 
 
-def production(reading: Reading, platform: str) -> float | None:
-    """Solar power of panels on a plug. Brands that report a direction show what flows back, so a
+def production(reading: Reading) -> float | None:
+    """Solar power of panels on a plug. Meters that report a direction show what flows back, so a
     small draw at night is 0. Other plugs only know an amount, and the resident said it is solar."""
     fed_in = reading.details.values.get("feed_in") if reading.details else None
     if fed_in is not None:
         return float(fed_in)
     if reading.watts is None:
         return None
-    return 0.0 if platform in ("homewizard", "shelly") else reading.watts
+    return 0.0 if reading.details and reading.details.directional else reading.watts
 
 
 def known(values: Mapping[str, Value | None]) -> dict[str, Value]:

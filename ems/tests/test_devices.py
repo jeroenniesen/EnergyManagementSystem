@@ -157,7 +157,7 @@ def test_solar_on_a_plug_shows_production():
            "read_at": NOW.isoformat(), "purpose": "solar"}
 
     def power(platform, watts, **values):
-        reading = PlugReading(watts, 1, Details(values=values))
+        reading = PlugReading(watts, 1, Details(values=values, directional=platform == "shelly"))
         [plug] = devices.plugs([row | {"platform": platform}], NOW, {"a1": (reading, NOW)})
         assert "energy_today" not in rows(plug)
         return rows(plug)["power"]["value"]

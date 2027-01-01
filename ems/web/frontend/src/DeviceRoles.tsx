@@ -197,6 +197,7 @@ export function DeviceRoles() {
             tell(tr("Je hebt een adres gewijzigd. Herstart EMS en laat de vergelijking opnieuw lopen.",
                     "You changed an address. Restart EMS and let the comparison run again."));
           else if (!r.ok) tell(tr("Niet opgeslagen. Probeer opnieuw.", "Not saved. Try again."));
+          else window.dispatchEvent(new Event("ems:restart-needed"));
           await load();
         } catch {
           tell(tr("Geen verbinding met EMS.", "Unable to reach EMS."));

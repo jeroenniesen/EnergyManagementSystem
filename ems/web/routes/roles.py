@@ -64,7 +64,7 @@ def plug_watts(plugs: Plugs, now: datetime) -> dict[str, float]:
             continue
         value = None
         if purpose[0] == "solar":
-            value = production(reading, purpose[1])
+            value = production(reading)
         elif purpose[0] == "car":
             value = reading.watts
         if value is not None:
@@ -224,6 +224,7 @@ def build_router(ctx: AppContext, plugs: Plugs,
         if moved:
             await watch_only()  # first, so a failure below leaves EMS on the safe side
         await asyncio.to_thread(roles.state.put, CONFIG_KEY, wanted.dump())
+        roles.pending = roles.broken or wanted != roles.config
         await remember(roles, ctx.settings_cache)
         if ctx.audit_store is not None:
             p = request.scope.get("auth_principal")

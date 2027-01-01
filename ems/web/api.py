@@ -5249,7 +5249,9 @@ def create_app(
         baseline = getattr(app.state, "restart_fingerprint", None)
         if baseline is None:
             return False
-        return _restart_settings_fingerprint(settings_cache) != baseline
+        roles = getattr(source, "roles", None)
+        return (_restart_settings_fingerprint(settings_cache) != baseline
+                or bool(getattr(roles, "pending", False) or plugs.unchecked))
 
     async def _do_restart_trigger() -> None:
         """Response-attached background task: Starlette sends the 202 body, THEN awaits this. Runs

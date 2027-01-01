@@ -430,7 +430,7 @@ def plugs(rows: Iterable[Mapping[str, Any]], now: datetime,
         purpose = str(row.get("purpose") or "appliance")
         power = row.get("watts")
         if purpose == "solar" and reading is not None and not offline:
-            power = production(reading, str(row["platform"]))
+            power = production(reading)
         entities = [entity("power", power, at, now, stale=offline)]
         if purpose == "appliance":
             entities.append(entity(

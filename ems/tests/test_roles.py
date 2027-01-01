@@ -270,6 +270,7 @@ def test_same_devices_lead_without_watch_only_and_another_device_does_not(api, m
     assert choose(api).json() == {"restart_required": True, "watch_only": False}
     assert api.calls == []
     assert api.client.get("/api/roles").json()["pending"] is True
+    assert api.house.roles.pending is True
     assert choose(api, solar=["plug:b"]).status_code == 422  # an appliance is not solar
     assert choose(api, solar=["plug:a"]).json()["detail"] == "confirm_required"
     assert choose(api, solar=["plug:a"], confirm=True).json()["watch_only"] is True
@@ -351,7 +352,7 @@ def test_only_recent_solar_and_car_plugs_count():
         unchecked=set(),
         purposes={"a": ("solar", "shelly"), "b": ("car", "matter"), "c": ("appliance", "ha"),
                   "d": ("solar", "matter"), "e": ("car", "ha")},
-        latest={"a": (Reading(0, 1, Details(values={"feed_in": 310.0})), NOW),
+        latest={"a": (Reading(0, 1, Details(values={"feed_in": 310.0}, directional=True)), NOW),
                 "b": (Reading(2000, 1), NOW), "c": (Reading(50, 1), NOW),
                 "d": (Reading(100, 1), NOW - timedelta(seconds=151)),
                 "e": (Reading(900, 1, at=NOW - timedelta(seconds=300)), NOW)})
@@ -378,3 +379,27 @@ def test_changing_a_leading_device_returns_to_watch_only(tmp_path):
         assert house.state.get(go_live.GO_LIVE_STAMP_KEY) is None
         assert client.get("/api/diagnostics").json()["device_roles"]["leading"] is True
         assert client.get("/api/roles").json()["available"] is True
+
+
+def test_a_role_choice_offers_a_restart(tmp_path):
+    from ems.sources.mock import MockSource
+    from ems.storage.auth import AuthStore
+    from ems.storage.settings import SettingsStore
+    from ems.tests.test_system_restart import _login, _seed_user
+    from ems.web.api import create_app
+
+    db = str(tmp_path / "auth.sqlite")
+    _seed_user(db, "admin", "pw12345678", "admin")
+    source = MockSource()
+    route = source.roles = Roles(State(db), {"grid"})
+    app = create_app(source, dry_run=True, dev_mode="mock", settings_store=SettingsStore(db),
+                     auth_store=AuthStore(db))
+    with TestClient(app) as client:
+        headers = _login(client, "admin", "pw12345678")
+
+        def pending():
+            return client.get("/api/auth/me", headers=headers).json()["restart_pending"]
+
+        assert pending() is False
+        route.pending = True
+        assert pending() is True

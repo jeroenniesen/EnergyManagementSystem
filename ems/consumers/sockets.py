@@ -105,6 +105,7 @@ def wizard_reading(serial, data, system, info):
                 *(("identify",) if system else ()),
             ),
             hardware=serial,
+            directional=True,
         ),
     )
 

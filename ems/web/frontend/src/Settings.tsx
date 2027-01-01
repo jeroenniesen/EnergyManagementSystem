@@ -998,6 +998,9 @@ export function Settings({
 
   useEffect(() => {
     refreshRestartCapability();
+    // A device choice is not a setting here, but it waits for a restart as well.
+    window.addEventListener("ems:restart-needed", refreshRestartCapability);
+    return () => window.removeEventListener("ems:restart-needed", refreshRestartCapability);
   }, []);
 
   // Poll /health/live until it answers with a DIFFERENT boot_id than the one the 202 carried —

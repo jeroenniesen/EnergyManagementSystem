@@ -217,7 +217,9 @@ class Plugs:
             options = []
             for key, (label, reading, locked) in list(found.items())[:256]:
                 ident = secrets.token_hex(16)
-                twin = self.twin(targets, platform, key, reading)
+                # The plug being replaced may be this same one, now without its hub.
+                others = [t for t in targets if t["id"] != body.target]
+                twin = self.twin(others, platform, key, reading)
                 # A linked plug stays selectable, to give it a new password or token.
                 self.pending[ident] = dict(
                     platform=platform, source=key, expires=now + 600, owner=owner, token=None
@@ -289,6 +291,8 @@ class Plugs:
                 item["token"] = exc.secret
                 raise HTTPException(503, "unavailable") from None
             except NeedsAccess as exc:
+                if body.action != "check":
+                    raise HTTPException(409, "expired") from None  # nothing was saved
                 return {exc.step: True}
             except Refused as exc:
                 raise HTTPException(422, exc.code) from None
@@ -321,6 +325,15 @@ class Plugs:
             uid = await asyncio.to_thread(
                 self.store.save, values, *access, purpose=body.purpose or "appliance",
                 switching=bool(body.switching))
+        if platform == "shelly":
+            # One device has one password. Its other outlets use the new one as well.
+            for other in targets:
+                if (other["platform"] == platform and other["source"] != source
+                        and other["source"].split("/")[0] == source.split("/")[0]
+                        and other["id"] != uid):
+                    await asyncio.to_thread(
+                        self.store.relink, other["id"], platform, other["source"], *access[2:])
+                    self.credential_failures.discard(other["id"])
         details = item["reading"].details
         if details and details.hardware:
             await asyncio.to_thread(self.store.details, uid, hardware=details.hardware)
