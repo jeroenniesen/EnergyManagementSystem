@@ -5,7 +5,7 @@
 Open thuis als beheerder **Instellingen → Mijn huis → Meter of apparaat toevoegen**. Bewaar eerst eventuele wijzigingen aan de indeling als concept. Kies een categorie of gebruik **Zoek op je netwerk** in een lokale beheerderssessie. Via een telefoon die met een apparaatcode is gekoppeld kun je voor het beheer de lokale webinterface openen.
 
 - **Laadpaal** — Vul bij Peblar Business het lokale adres en het REST API-token in. Kies **Instellingen ophalen**. Controleer het aantal fasen, de huidige limiet en het laadvermogen. Een lagere limiet tijdens het laden verandert de ingestelde zekering niet. Bevestig alleen als de bestaande EV-meter deze laadpaal meet. De tweede meting dient dan als controle. Als het om een andere laadpaal gaat, kies **Nee** en controleer de meter in Setup. EMS ondersteunt hier één laadpaal. [Bekijk de stappen voor Tibber en Joulo](fase-39-joulo.md).
-- **Tussenmeter** — Lees een HomeWizard kWh-meter uit via de lokale API, geef hem een naam en kies achter welke meter hij hangt. Een extra meter dient voor de controle van de indeling. Voor de P1-hoofdmeter gebruik je Setup.
+- **Tussenmeter** — Lees een HomeWizard kWh-meter uit via de lokale API, geef hem een naam en kies achter welke meter hij hangt. Een extra meter dient voor de controle van de indeling. Voor de netmeter (P1) gebruik je Setup.
 - **Thuisaccu** — EMS leest de gekoppelde Indevolt-torens uit. Open een toren voor de AC-laadlimiet, het maximale laadvermogen, het nominale uitgangsvermogen, de back-upreserve en de meterstatus. Een streepje betekent dat de waarde ontbreekt. Een gemeten nul blijft zichtbaar.
 - **Zonnepanelen, verwarming en apparaten** — Voeg ze toe aan de indeling en kies waar van toepassing de bestaande meetbron.
 

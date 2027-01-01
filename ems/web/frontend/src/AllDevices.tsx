@@ -5,6 +5,7 @@ import { Icon, type IconName } from "./icons";
 import { pollVisible } from "./pollVisible";
 import { DeviceRoles } from "./DeviceRoles";
 import { PlugIcon, SmartPlugs } from "./SmartPlugs";
+import { watts } from "./power";
 import "./smartPlugs.css";
 
 type Text = { nl: string; en: string };
@@ -45,6 +46,8 @@ const say = (t: Text) => tr(t.nl, t.en);
 export function reading(e: Entity): string {
   if (e.text) return say(e.text);
   if (e.value == null) return "—";
+  if (e.unit === "W" && Math.abs(e.value) >= 1000)
+    return (e.estimated ? "≈ " : "") + watts(e.value);
   const digits = ["W", "V", "%", "var", "VA", "dBm", "h", "km"].includes(e.unit) ? 0 : 2;
   const number = e.value.toLocaleString(locale(), { maximumFractionDigits: digits });
   return (e.estimated ? "≈ " : "") + number + (e.unit === "%" ? "%" : e.unit && "\u00a0" + e.unit);
@@ -91,7 +94,7 @@ function since(d: HomeDevice): string {
   return at
     ? tr("Laatste meting ", "Last reading ") +
         new Date(at).toLocaleString(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" })
-    : tr("Verouderd", "Out of date");
+    : tr("Verouderd", "Outdated");
 }
 
 function Rows({ device, rows }: { device: HomeDevice; rows: Entity[] }) {

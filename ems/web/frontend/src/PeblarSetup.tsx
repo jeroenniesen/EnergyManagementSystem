@@ -181,7 +181,7 @@ export function PeblarSetup({
               secret("");
             }}
           >
-            <Icon name="car" />
+            <Icon name="bolt" />
             {open
               ? tr("Sluiten", "Close")
               : linked
@@ -281,8 +281,8 @@ export function PeblarSetup({
                     onChange={(e) => setBalance(e.target.checked)}
                   />
                   {tr(
-                    "De laadpaal gebruikt de P1-hoofdmeter voor load balancing",
-                    "The charger uses the P1 grid meter for load balancing",
+                    "De laadpaal gebruikt de netmeter (P1) voor load balancing",
+                    "The charger uses the grid meter (P1) for load balancing",
                   )}
                 </label>
               )}

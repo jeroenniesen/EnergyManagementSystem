@@ -20,6 +20,8 @@ describe("device overview", () => {
   it("shows unknown as a dash and zero as zero", () => {
     expect(reading(entity("power", null))).toBe("—");
     expect(reading(entity("power", 0))).toBe("0\u00a0W");
+    expect(reading(entity("power", 999))).toBe("999\u00a0W");
+    expect(reading(entity("power", 11040))).toBe("11,04\u00a0kW");
     expect(reading(entity("soc", 71.4, { unit: "%", estimated: true }))).toBe("≈ 71%");
   });
   it("says the direction in words", () => {

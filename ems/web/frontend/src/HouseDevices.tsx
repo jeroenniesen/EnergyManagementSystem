@@ -461,7 +461,7 @@ export function AddDevice(props: Props) {
                   <Icon
                     name={
                       d.kind === "charger"
-                        ? "car"
+                        ? "bolt"
                         : d.kind === "battery"
                           ? "battery-level"
                           : "insights"

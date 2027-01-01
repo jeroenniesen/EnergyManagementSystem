@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
+import { watts } from "./power";
 import { Icon } from "./icons";
 import { pollVisible } from "./pollVisible";
 import "./smartPlugs.css";
@@ -65,10 +66,10 @@ const names = {
 };
 const changed = "ems-plugs-updated";
 const display = (n: number | null | undefined, unit = "kWh") =>
-  n == null
-    ? "—"
+  n == null || unit === "W"
+    ? watts(n)
     : n.toLocaleString(locale(), {
-        maximumFractionDigits: unit === "W" ? 0 : 2,
+        maximumFractionDigits: 2,
       }) +
       " " +
       unit;
@@ -220,7 +221,7 @@ export function SmartPlugs({
           <p>
             {tr(
               "Koppel thuis als beheerder met live metingen.",
-              "Pair at home as an administrator with live readings.",
+              "Link at home as an administrator with live readings.",
             )}
             <button type="button" onClick={() => finish()}>
               {tr("Terug", "Back")}
@@ -701,7 +702,7 @@ function Wizard({
                   {o.linked && o.linked === target
                     ? tr("Deze stekker", "This plug")
                     : o.used
-                    ? tr("Al gekoppeld", "Already paired")
+                    ? tr("Al gekoppeld", "Already linked")
                     : !o.usable
                       ? tr("Geen energiemeting", "No energy readings")
                       : o.watts != null
@@ -877,13 +878,13 @@ function Wizard({
               onChange={(e) => update({ ...draft, switching: e.target.checked })}
             />
             {tr(
-              "Ik wil deze stekker in EMS aan en uit kunnen zetten.",
-              "I want to switch this plug on and off in EMS.",
+              "In EMS aan en uit kunnen zetten",
+              "Allow switching on and off in EMS",
             )}
           </label>
           {!!data.parents.length && (
             <label>
-              {tr("Waar wordt dit al gemeten?", "Already measured by")}
+              {tr("Gemeten door", "Measured by")}
               <select
                 value={draft.parent}
                 onChange={(e) => update({ ...draft, parent: e.target.value })}
@@ -964,13 +965,13 @@ function Wizard({
           {step === 0 &&
             (platform === "matter"
               ? tr(
-                  "Deel je stekker eerst met Matter Server op de EMS-host.",
-                  "First share your plug with Matter Server on the EMS host.",
+                  "Deel de stekker eerst met de Matter Server op de EMS-computer.",
+                  "First share the plug with the Matter Server on the EMS computer.",
                 )
               : platform === "ha"
                 ? tr(
-                    "Koppel Home Assistant onder Apparaten.",
-                    "Link Home Assistant under Appliances.",
+                    "Koppel Home Assistant bij Slimme apparaten.",
+                    "Link Home Assistant under Smart appliances.",
                   )
                 : "")}
         </p>

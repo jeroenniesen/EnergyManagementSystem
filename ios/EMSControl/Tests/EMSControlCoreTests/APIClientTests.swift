@@ -42,7 +42,7 @@ final class APIClientTests: XCTestCase {
         "options":[{"key":"off","name":{"nl":"Uit","en":"Off"}}]}],
         "actions":[{"key":"turn_off","name":{"nl":"Zet uit","en":"Turn off"},"confirm":true,"allowed":false}],
         "entities":[{"key":"power","name":{"nl":"Vermogen","en":"Power"},"unit":"W","extra":false,"value":0,
-        "text":null,"estimated":false,"state":"fresh","at":"2027-01-01T12:00:00+00:00"},
+        "text":null,"estimated":false,"state":"fresh","at":"2027-01-01T12:00:00.123456+00:00"},
         {"key":"voltage","name":{"nl":"Spanning","en":"Voltage"},"unit":"V","extra":true,"value":null,
         "text":null,"estimated":false,"state":"missing","at":null}]}]}
         """.utf8)
@@ -59,6 +59,18 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(plug.isOn)
         XCTAssertEqual(plug.summary.map(\.key), ["power"])
         XCTAssertEqual(plug.accessLost, false)
+        XCTAssertEqual(plug.lastReading, Date(timeIntervalSince1970: 1_798_804_800))
+    }
+
+    func testPlugRefusalKeepsItsReason() async throws {
+        let transport = RecordingTransport(data: Data(#"{"detail":"locked"}"#.utf8), status: 422)
+        let client = APIClient(baseURL: URL(string: "http://ems.local:8080")!, transport: transport)
+        do {
+            try await client.runPlug(PlugCommand(id: "a", action: "turn_off", confirm: true))
+            XCTFail("A refusal must throw")
+        } catch let refusal as PlugRefusal {
+            XCTAssertEqual(refusal.detail, "locked")
+        }
     }
 
     func testPowerDirectionDependsOnTheDevice() {
@@ -1279,12 +1291,16 @@ final class APIClientTests: XCTestCase {
 private final class RecordingTransport: HTTPTransport, @unchecked Sendable {
     var lastRequest: URLRequest?
     let data: Data
+    let status: Int
 
-    init(data: Data) { self.data = data }
+    init(data: Data, status: Int = 200) {
+        self.data = data
+        self.status = status
+    }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         lastRequest = request
-        return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 }
 

@@ -6,7 +6,8 @@ private let platforms = ["homewizard": "HomeWizard", "shelly": "Shelly", "matter
 
 private func measuredPlug(_ number: Double?, live: Bool) -> String {
     guard let number else { return "—" }
-    return number.formatted(.number.precision(.fractionLength(0...(live ? 0 : 2)))) + (live ? " W" : " kWh")
+    if live { return wattText(number) }
+    return number.formatted(.number.precision(.fractionLength(0...2))) + " kWh"
 }
 
 private extension PlugPeriod {
@@ -248,6 +249,7 @@ private struct PlugBreakdown: View {
 struct PlugManager: View {
     let client: APIClient
     let plug: String?
+    var relinking = false
     let changed: () -> Void
     @State private var report: PlugReport?
     @State private var opened = false
@@ -274,13 +276,13 @@ struct PlugManager: View {
             if plug == nil {
                 Label(goalText("Slimme stekker toevoegen", "Add smart plug"), systemImage: "plus")
             } else {
-                Text(goalText("Stekker beheren", "Manage plug"))
+                Text(relinking ? goalText("Opnieuw koppelen", "Link again") : goalText("Stekker beheren", "Manage plug"))
             }
         }
         .disabled(busy)
         .sheet(isPresented: $opened) {
             if let report {
-                PlugWizard(client: client, report: report, editing: device(in: report)) { action in
+                PlugWizard(client: client, report: report, editing: device(in: report), relinking: relinking) { action in
                     note = action == "restart" ? restartNote : ""
                     changed()
                     NotificationCenter.default.post(name: plugUpdated, object: nil)
@@ -321,13 +323,16 @@ private struct PlugWizard: View {
     @State private var password = ""
     @State private var group = 0
 
-    init(client: APIClient, report: PlugReport, editing: PlugReport.Device?, saved: @escaping (String) -> Void) {
+    init(client: APIClient, report: PlugReport, editing: PlugReport.Device?, relinking: Bool = false,
+         saved: @escaping (String) -> Void) {
         self.client = client
         self.report = report
         self.editing = editing
         self.saved = saved
-        _draft = State(initialValue: PlugDraft(editing))
-        _step = State(initialValue: editing == nil ? 0 : 4)
+        var draft = PlugDraft(editing)
+        if relinking { draft.target = editing?.id }
+        _draft = State(initialValue: draft)
+        _step = State(initialValue: editing == nil || relinking ? 0 : 4)
     }
 
     var body: some View {
@@ -348,7 +353,7 @@ private struct PlugWizard: View {
                 default: details
                 }
                 if busy { ProgressView() }
-                if !error.isEmpty { Text(error).foregroundStyle(.secondary) }
+                if !error.isEmpty { Text(error).foregroundStyle(.orange) }
             }
             .disabled(busy)
             .interactiveDismissDisabled(busy)
@@ -388,7 +393,7 @@ private struct PlugWizard: View {
     private func hint(_ platform: String) -> String {
         switch platform {
         case "shelly": goalText("Gen2 en nieuwer, zoals de Plug S Gen3","Gen2 and newer, such as the Plug S Gen3")
-        case "matter": goalText("Aqara via lokale Matter Server","Aqara via local Matter Server")
+        case "matter": goalText("Aqara en andere stekkers via lokale Matter Server","Aqara and other plugs via local Matter Server")
         case "ha": goalText("Kies één bestaande sensor per stekker","Choose one existing sensor per plug")
         default: goalText("Energy Socket op je thuisnetwerk","Energy Socket on your network")
         }
@@ -431,7 +436,7 @@ private struct PlugWizard: View {
 
     private func status(_ option: PlugReply.Option) -> String {
         if replacing && option.linked == draft.target { return goalText("Deze stekker","This plug") }
-        if option.used { return goalText("Al gekoppeld","Already paired") }
+        if option.used { return goalText("Al gekoppeld","Already linked") }
         if !option.usable { return goalText("Geen energiemeting","No energy readings") }
         if let watts = option.watts { return measuredPlug(watts,live:true) }
         if let kwh = option.kwh { return measuredPlug(kwh,live:false) }
@@ -504,7 +509,7 @@ private struct PlugWizard: View {
             TextField(goalText("Ruimte (mag leeg blijven)","Room (optional)"),text:$draft.room)
             if !report.parents.isEmpty {
                 Picker(goalText("Gemeten door","Measured by"),selection:$draft.parent) {
-                    Text(goalText("Huis","Home")).tag("")
+                    Text(goalText("Huis · geen tussenmeter","Home · no submeter")).tag("")
                     ForEach(report.parents) { Text($0.name).tag($0.id) }
                 }
             }
@@ -581,13 +586,13 @@ private struct PlugWizard: View {
                                       "EMS calculates with this plug. First choose another source on the web under All devices.")
             } catch APIClientError.httpStatus(409) {
                 self.error = goalText("Deze keuze is verlopen of al gekoppeld. Zoek opnieuw.",
-                                      "Expired or already paired. Search again.")
+                                      "This choice expired or was linked already. Search again.")
             } catch {
                 self.error = goalText("Controleer de verbinding en probeer opnieuw.",
                                       "Check the connection and try again.")
                 if action == "discover" && draft.platform == "matter" {
-                    self.error += goalText(" Deel de stekker eerst met Matter Server op de EMS-host.",
-                                           " First share the plug with Matter Server on the EMS host.")
+                    self.error += goalText(" Deel de stekker eerst met de Matter Server op de EMS-computer.",
+                                           " First share the plug with the Matter Server on the EMS computer.")
                 }
             }
         }

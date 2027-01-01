@@ -885,6 +885,10 @@ public struct APIClient: Sendable {
                let issue = try? JSONDecoder().decode(VehicleLinkError.self, from: data) {
                 throw issue
             }
+            if request.url == url("api/settings/plugs/command"),
+               let refusal = try? JSONDecoder().decode(PlugRefusal.self, from: data) {
+                throw refusal
+            }
             throw APIClientError.httpStatus(response.statusCode)
         }
         return data

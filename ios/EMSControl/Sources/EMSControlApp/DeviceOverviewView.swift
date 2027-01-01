@@ -3,14 +3,22 @@ import EMSControlCore
 
 private func say(_ words: DeviceOverview.Words) -> String { goalText(words.nl, words.en) }
 
+/// Watts below 1000, kilowatts from there, as on the dashboard.
+func wattText(_ watts: Double) -> String {
+    let large = abs(watts) >= 1000
+    return (large ? watts / 1000 : watts).formatted(.number.precision(.fractionLength(0...(large ? 2 : 0))))
+        + (large ? " kW" : " W")
+}
+
 private func reading(_ entity: DeviceOverview.Entity, kind: String) -> String {
     if let text = entity.text { return say(text) }
     guard let value = entity.value else { return "—" }
+    let watts = entity.unit == "W"
     let whole = ["W", "V", "%", "var", "VA", "dBm", "h", "km"].contains(entity.unit)
     let direction = entity.key == "power" ? PowerDirection(kind: kind, watts: value) : nil
-    let number = (direction == nil ? value : abs(value))
-        .formatted(.number.precision(.fractionLength(0...(whole ? 0 : 2))))
-    let unit = entity.unit.isEmpty ? "" : (entity.unit == "%" ? "%" : " " + entity.unit)
+    let amount = direction == nil ? value : abs(value)
+    let number = watts ? wattText(amount) : amount.formatted(.number.precision(.fractionLength(0...(whole ? 0 : 2))))
+    let unit = watts || entity.unit.isEmpty ? "" : (entity.unit == "%" ? "%" : " " + entity.unit)
     let way: String
     switch direction {
     case .importing: way = goalText("Afname ", "Importing ")
@@ -100,7 +108,7 @@ struct DeviceOverviewView: View {
                     Text(about.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                 }
                 let trouble = status(device)
-                if !trouble.isEmpty { Text(trouble).font(.caption.weight(.semibold)) }
+                if !trouble.isEmpty { Text(trouble).font(.caption.weight(.semibold)).foregroundStyle(.orange) }
                 let values = device.summary.map { reading($0, kind: device.kind) }
                 Text(values.isEmpty ? "—" : values.joined(separator: " · ")).font(.subheadline).monospacedDigit()
             }
@@ -111,13 +119,13 @@ struct DeviceOverviewView: View {
 
     private func symbol(_ kind: String) -> String {
         switch kind {
-        case "grid": "gauge"
+        case "grid": "gauge.with.dots.needle.67percent"
         case "solar": "sun.max"
-        case "battery": "battery.100"
-        case "charger", "car-meter": "bolt.car"
+        case "battery": "battery.75percent"
+        case "charger": "ev.charger"
+        case "car-meter": "chart.bar"
         case "car": "car"
-        case "plug": "powerplug"
-        default: "house"
+        default: "powerplug"
         }
     }
 
@@ -133,7 +141,10 @@ struct DeviceOverviewView: View {
         if device.accessLost == true { return goalText("Toegang ontbreekt", "Access unavailable") }
         switch device.state {
         case "missing": return goalText("Geen meting", "No reading")
-        case "stale": return goalText("Verouderd", "Out of date")
+        case "stale":
+            guard let at = device.lastReading else { return goalText("Verouderd", "Outdated") }
+            return goalText("Laatste meting ", "Last reading ")
+                + at.formatted(.dateTime.weekday(.abbreviated).hour().minute())
         default: return ""
         }
     }
@@ -154,12 +165,17 @@ private struct DeviceDetail: View {
     var body: some View {
         List {
             if let device {
-                Section { rows(device.main, kind: device.kind) } footer: {
-                    if device.accessLost == true {
-                        Text(goalText("Het wachtwoord of token klopt niet meer. Kies Stekker beheren en koppel opnieuw. Je geschiedenis blijft.",
-                                      "The password or token no longer works. Choose Manage plug and link it again. Your history stays."))
+                if device.accessLost == true {
+                    Section {
+                        Text(goalText("Het wachtwoord of token klopt niet meer. Koppel de stekker opnieuw. Je geschiedenis blijft.",
+                                      "The password or token no longer works. Link the plug again. Your history stays."))
+                        if overview?.editable == true, let plug = device.plug,
+                           let client = store.installationReadClient {
+                            PlugManager(client: client, plug: plug, relinking: true, changed: changed)
+                        }
                     }
                 }
+                Section { rows(device.main, kind: device.kind) }
                 ForEach(device.parts) { part in
                     Section(say(part.name)) { rows(part.entities, kind: part.kind) }
                 }
@@ -209,6 +225,9 @@ private struct DeviceDetail: View {
                         }
                     }.disabled(busy)
                 }
+                if !device.settings.isEmpty {
+                    Text(goalText("Instellingen in het apparaat", "Settings in the device")).fontWeight(.semibold)
+                }
                 ForEach(device.settings) { setting in
                     Picker(say(setting.name), selection: Binding(
                         get: { setting.value },
@@ -225,9 +244,7 @@ private struct DeviceDetail: View {
                     }.disabled(busy || !setting.allowed)
                 }
                 if busy { ProgressView() }
-                if !note.isEmpty { Text(note).foregroundStyle(.secondary) }
-            } header: {
-                Text(goalText("Bediening en instellingen", "Controls and settings"))
+                if !note.isEmpty { Text(note).foregroundStyle(.orange) }
             } footer: {
                 if device.actions.contains(where: { !$0.allowed }) || device.settings.contains(where: { !$0.allowed }) {
                     Text(goalText("Schakelen staat uit. Je zet het aan bij Stekker beheren.",
@@ -235,7 +252,8 @@ private struct DeviceDetail: View {
                 }
             }
             .confirmationDialog(
-                goalText("Alles op deze stekker valt uit.", "Everything on this plug loses power."),
+                goalText("\(say(device.name)) uitzetten? Alles op deze stekker valt uit.",
+                         "Turn off \(say(device.name))? Everything on this plug loses power."),
                 isPresented: Binding(get: { turningOff != nil }, set: { if !$0 { turningOff = nil } }),
                 titleVisibility: .visible, presenting: turningOff
             ) { action in
@@ -259,6 +277,18 @@ private struct DeviceDetail: View {
         }
     }
 
+    /// The same words as the web app.
+    private func explain(_ code: String) -> String {
+        switch code {
+        case "access_denied": goalText("De stekker weigert de toegang. Koppel opnieuw.",
+                                       "The plug refused access. Link it again.")
+        case "locked": goalText("De stekker is vergrendeld op aan.", "The plug is locked on.")
+        case "switching_off": goalText("Schakelen staat uit voor deze stekker.", "Switching is off for this plug.")
+        case "local_admin_required": goalText("Dit kan alleen thuis als beheerder.", "Only at home as an administrator.")
+        default: goalText("Niet gelukt. Probeer opnieuw.", "That did not work. Try again.")
+        }
+    }
+
     private func send(_ command: PlugCommand, _ client: APIClient) {
         guard !busy else { return }
         busy = true
@@ -268,9 +298,12 @@ private struct DeviceDetail: View {
             do {
                 try await client.runPlug(command)
                 if let fresh = try? await client.deviceOverview() { overview = fresh }
+            } catch let refusal as PlugRefusal {
+                note = explain(refusal.detail)
+            } catch is APIClientError {
+                note = explain("")
             } catch {
-                note = goalText("Niet gelukt. Controleer de stekker en probeer opnieuw.",
-                                "That did not work. Check the plug and try again.")
+                note = goalText("Geen verbinding met EMS.", "Unable to reach EMS.")
             }
             changed()
         }

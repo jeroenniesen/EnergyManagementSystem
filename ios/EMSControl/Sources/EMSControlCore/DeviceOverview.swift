@@ -60,6 +60,14 @@ public struct DeviceOverview: Decodable, Sendable {
         public var summary: [Entity] {
             main.filter { ["soc", "state", "power"].contains($0.key) && !$0.isMissing }
         }
+        /// When the newest reading came in.
+        public var lastReading: Date? {
+            let parser = ISO8601DateFormatter()
+            // Python may add microseconds, which this parser does not take.
+            return entities.compactMap(\.at).compactMap {
+                parser.date(from: $0.replacingOccurrences(of: "\\.\\d+", with: "", options: .regularExpression))
+            }.max()
+        }
         /// Nil when the plug does not say whether it is on.
         public var isOn: Bool? {
             switch entities.first(where: { $0.key == "switch" && $0.state == "fresh" })?.text?.en {
@@ -93,6 +101,11 @@ public enum PowerDirection: Sendable, Equatable {
         default: return nil
         }
     }
+}
+
+/// Why EMS refused a tap on a plug, such as `locked`.
+public struct PlugRefusal: Error, Decodable, Sendable {
+    public let detail: String
 }
 
 /// One tap on a plug: an action, or a setting that lives in the plug itself.

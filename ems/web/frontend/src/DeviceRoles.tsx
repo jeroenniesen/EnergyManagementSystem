@@ -87,7 +87,7 @@ export function RolesView({ data, save, busy = false, note = "" }: {
         </p>
       )}
       <dl className="sp-rows">
-        <div><dt>{tr("Net", "Grid")}</dt><dd>{tr("P1-meter", "P1 meter")}</dd></div>
+        <div><dt>{tr("Net", "Grid")}</dt><dd>{tr("Netmeter (P1)", "Grid meter (P1)")}</dd></div>
         <div><dt>{tr("Thuisaccu", "Home battery")}</dt><dd>Indevolt</dd></div>
         {(["solar", "ev"] as Role[]).map((role) => used(role) && (
           <div key={role}><dt>{names[role]}</dt><dd>{used(role)}</dd></div>
