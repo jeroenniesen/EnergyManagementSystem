@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -123,3 +123,48 @@ def test_remote_phones_get_no_stored_settings_values(tmp_path):
     assert out["wear_cost"] is None and out["purchase_known"] is True
     assert "remaining_eur" not in out["payback"] and "share_paid" not in out["payback"]
     assert local["purchase_eur"] == 6000.0 and local["payback"]["remaining_eur"] > 0
+
+
+def test_settled_days_from_2027_are_not_recomputed_on_every_visit(tmp_path):
+    """Days after net metering have their own formula version. Treating them as outdated would
+    re-read a month of raw samples per visit and never reach the older days that need it."""
+    from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
+
+    from ems.web.api import finance_version
+    from ems.web.routes import payback as route
+
+    store = HistoryStore(str(tmp_path / "ems.sqlite"))
+    asked: list[str] = []
+    first = date(2026, 12, 1)
+    days = [(first + timedelta(days=i)).isoformat() for i in range(80)]
+
+    async def ensure(day):
+        asked.append(day.isoformat())
+        return {"saved_eur": 1.0, "calc_v": finance_version(day.isoformat())}
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2027, 2, 19, 12, tzinfo=tz)
+
+    async def go():
+        await store.init()
+        for day in days:
+            stale = day == "2026-12-05"
+            await store.upsert_daily_finance(day, {
+                "has_data": True, "saved_eur": 1.0, "calc_v": 1 if stale else finance_version(day)})
+        ctx = SimpleNamespace(
+            store=store, site_tz=ZoneInfo("Europe/Amsterdam"), ensure_day_finance=ensure,
+            settings_cache={"planner.degradation_eur_per_kwh": 0.05})
+        endpoint = next(r for r in route.build_router(ctx).routes
+                        if r.path == "/api/savings/since-install").endpoint
+        return await endpoint(SimpleNamespace(scope={}))
+
+    original = route.datetime
+    route.datetime = Clock
+    try:
+        asyncio.run(go())
+    finally:
+        route.datetime = original
+    assert asked == ["2026-12-05"]

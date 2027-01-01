@@ -37,7 +37,7 @@ export function Bill({days}:{days:WeekDay[]}){
   const rounding=w.baseline!=null && w.wear!=null && w.grid!=null ?
     Math.round(100*(w.saved-w.baseline+w.grid+w.wear))/100:0;
   const split=w.buy!=null && w.credit!=null && w.grid!=null ?
-    Math.round(100*(w.grid-w.buy+w.credit))/100:0;
+    Math.round(100*(w.grid-w.buy+w.credit+w.refund))/100:0;
   return <>
     <p>{tr("Vergeleken met hetzelfde huis zonder thuisaccu, bij hetzelfde verbruik en dezelfde zon.","Compared with the same home without a battery, using the same consumption and sunlight.")}</p>
     <Line label={tr("Zonder thuisaccu · schatting","Without battery · estimate")} value={amount(w.baseline)}/>
@@ -51,8 +51,11 @@ export function Bill({days}:{days:WeekDay[]}){
       {w.buy!=null && w.credit!=null ? <>
         <Line label={tr("Stroom gekocht","Electricity imported")} value={eur(w.buy)}/>
         <Line label={tr("Waarde teruglevering","Export credit")} value={eur(w.credit)}/>
+        {w.refund!==0 && <Line label={tr("Teruggave energiebelasting · schatting","Energy tax refund · estimate")} value={eur(w.refund)}/>}
         {split!==0 && <Line label={tr("Afrondingsverschil","Rounding difference")} value={eur(split)}/>}
-        <p>{tr("Inkoop min teruglevering geeft de netkosten. Bedragen zijn per dag afgerond.","Grid cost is imports minus export credit. Amounts are rounded daily.")}</p>
+        <p>{w.refund!==0
+          ? tr("Inkoop min teruglevering en teruggave geeft de netkosten. De teruggave geldt alleen voor netstroom die je accu heeft teruggeleverd. Bedragen zijn per dag afgerond.","Grid cost is imports minus export credit and refund. The refund only covers grid power your battery fed back. Amounts are rounded daily.")
+          : tr("Inkoop min teruglevering geeft de netkosten. Bedragen zijn per dag afgerond.","Grid cost is imports minus export credit. Amounts are rounded daily.")}</p>
       </>:<p>{tr("De uitsplitsing van inkoop en teruglevering ontbreekt voor deze periode.","No import and export split for this period.")}</p>}
       <p>{tr("We trekken de netkosten en de geschatte slijtage per geleverde kWh af van de kosten zonder accu. Laadverlies zit al in de netmeting. Vaste kosten vallen weg.","We subtract grid cost and estimated wear per discharged kWh from the no-battery cost. The meter includes charging losses. Fixed costs cancel out.")}</p>
     </details>

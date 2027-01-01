@@ -8,7 +8,7 @@
       "id": "tibber",
       "name": "Tibber",
       "price_source": "tibber",
-      "markup_eur_per_kwh": 0.018,
+      "markup_eur_per_kwh": 0.0248,
       "export_fee_eur_per_kwh": 0.0,
       "battery_tax_refund": null,
       "note_nl": "Prijzen komen van Tibber zelf (token nodig). Geen terugleverkosten vanaf 1 januari 2027.",

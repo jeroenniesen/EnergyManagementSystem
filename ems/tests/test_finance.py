@@ -23,7 +23,7 @@ from ems.sources.mock import MockSource
 from ems.sources.prices import MockPriceSource
 from ems.storage.history import HistoryStore
 from ems.storage.settings import SettingsStore
-from ems.web.api import _FINANCE_CALC_VERSION, create_app
+from ems.web.api import _FINANCE_CALC_VERSION, create_app, finance_version
 
 DAY = datetime(2026, 6, 28, 0, 0, tzinfo=UTC)
 AMS = ZoneInfo("Europe/Amsterdam")
@@ -282,7 +282,7 @@ def test_maintenance_caches_yesterday_finance_and_second_tick_no_ops(tmp_path):
     boot2_upserts = _CountingStore.finance_upserts
 
     assert len(cached) == 1  # the first maintenance tick materialized yesterday's finance row
-    assert cached[0]["data"]["calc_v"] == _FINANCE_CALC_VERSION
+    assert cached[0]["data"]["calc_v"] == finance_version(yesterday.isoformat())
     assert boot1_upserts >= 1  # first tick wrote it
     assert boot2_upserts == 0  # idempotent — the cached row was skipped, not re-written
 
@@ -325,6 +325,35 @@ def test_calc_version_bump_invalidates_stored_finance_row(tmp_path):
     # Stored under the CURRENT version → trusted verbatim (the sentinel survives).
     asyncio.run(seed(_FINANCE_CALC_VERSION))
     assert fetch()["saved_eur"] == 999.0
+
+
+def test_partly_purged_day_keeps_its_stored_amounts(tmp_path):
+    # Retention removes samples by time, so the oldest day can have half of them left. A newer
+    # formula must not replace the full day's amounts by those of the remaining hours.
+    db = str(tmp_path / "ems.sqlite")
+    full = {"day": "2026-06-28", "has_data": True, "saved_eur": 999.0, "price_coverage": 1.0,
+            "sample_coverage": 0.98, "calc_v": _FINANCE_CALC_VERSION - 1}
+
+    async def seed():
+        store = HistoryStore(db)
+        await store.init()
+        ts = "2026-06-28T12:00:00+00:00"
+        raw = RawSample(grid_power_w=2000.0, solar_power_w=0.0, battery_power_w=0.0,
+                        ev_power_w=0.0, soc_pct=50.0)
+        await store.record(ts, raw, reconstruct(raw))
+        await store.upsert_price_slots([(ts, 0.30)])
+        await store.upsert_daily_finance("2026-06-28", full)
+
+    asyncio.run(seed())
+    with TestClient(_econ_app(db)) as c:
+        for period in ("day", "week"):
+            days = c.get(f"/api/finance?period={period}&date=2026-06-28").json()["days"]
+            assert next(d for d in days if d["day"] == "2026-06-28")["saved_eur"] == 999.0
+        # The digest reads single days through the other code path.
+        digest = c.get("/api/digest?week=2026-06-28").json()
+        assert digest["saved_eur"] == 999.0
+    rows = asyncio.run(HistoryStore(db).daily_finance_between("2026-06-28", "2026-06-29"))
+    assert rows[0]["data"] == full
 
 
 # --- raw_rows_by_local_day / price_rows_by_local_day (BACKLOG B-49: finance N+1 batching) -------

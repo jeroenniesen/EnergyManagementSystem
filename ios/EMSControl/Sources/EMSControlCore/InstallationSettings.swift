@@ -166,7 +166,11 @@ public struct InstallationSettings: Sendable {
         numbers = Dictionary(uniqueKeysWithValues: InstallationField.allCases.compactMap { field in
             values[field.rawValue]?.number.map { (field, $0) }
         })
-        // Old clients store markup and export fee together. Show only the actual fee.
+        splitExportFee()
+    }
+
+    /// The server stores markup and export fee together for older clients. Show only the actual fee.
+    private mutating func splitExportFee() {
         if !supplier.isEmpty, let fee = numbers[.exportFee], let markup = numbers[.markup], fee >= markup {
             numbers[.exportFee] = ((fee - markup) * 1e8).rounded() / 1e8
         }
@@ -234,7 +238,8 @@ public struct InstallationSettings: Sendable {
             credit = fixed
         case "spot_minus_tax":
             guard let tax else { return nil }
-            credit = (base - tax - embedded) / 1.21
+            // Tibber's all-in price holds its purchase fee, also without a supplier preset.
+            credit = (base - tax - (usesMarkup ? embedded : 0.0248)) / 1.21
         case "net_metering": return (base + extra, base - fee - embedded)
         default: return nil
         }
@@ -317,6 +322,7 @@ public struct InstallationSettings: Sendable {
         for field in page.primary + page.advanced {
             if let value = saved[field.rawValue]?.number { numbers[field] = value }
         }
+        if saved[InstallationField.exportFee.rawValue]?.number != nil { splitExportFee() }
         for key in page.choices {
             if let value = saved[key.rawValue] { choices[key] = value }
         }

@@ -18,7 +18,7 @@ const LIST: SupplierList = {
   last_checked: "2026-11-23",
   origin: "bundled",
   suppliers: [
-    { id: "tibber", name: "Tibber", price_source: "tibber", markup_eur_per_kwh: 0.018,
+    { id: "tibber", name: "Tibber", price_source: "tibber", markup_eur_per_kwh: 0.0248,
       export_fee_eur_per_kwh: 0, battery_tax_refund: null },
     { id: "zonneplan", name: "Zonneplan", price_source: "dayahead", markup_eur_per_kwh: 0.02,
       export_fee_eur_per_kwh: 0, battery_tax_refund: null },

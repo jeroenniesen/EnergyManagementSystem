@@ -186,7 +186,7 @@ SETTINGS_SCHEMA: tuple[SettingsField, ...] = (
         "prices",
         help="From 2027 a supplier may refund the energy tax on grid power that was only stored "
         "in the battery and fed back (no double tax). Turn on only when your supplier confirms "
-        "it does this; trading then values bought-and-exported kWh without the tax.",
+        "it does this; trading and the money overviews then count the tax back on those kWh.",
         advanced=True,
     ),
     SettingsField(
@@ -1724,18 +1724,19 @@ def effective_settings(stored: Any) -> dict[str, Any]:
     eff.update(clean)
     from ems.feed_in import HISTORY, KEYS
     from ems.planner.programs import KEY
+    from ems.saldering import REFUND_KEY
     if isinstance(raw.get(HISTORY), dict):
         from datetime import date
         journal = {}
         for until, snapshot in raw[HISTORY].items():
-            if not isinstance(snapshot, dict) or set(snapshot) != set(KEYS):
+            if not isinstance(snapshot, dict) or set(snapshot) | {REFUND_KEY} != set(KEYS):
                 continue
             try:
                 local_day = date.fromisoformat(until)
             except (TypeError, ValueError):
                 continue
             values, errors = validate_settings(snapshot)
-            if not errors and set(values) == set(KEYS):
+            if not errors and set(values) == set(snapshot):
                 journal[local_day.isoformat()] = values
         eff[HISTORY] = journal
     if isinstance(raw.get(KEY), dict):
@@ -1747,9 +1748,11 @@ def effective_settings(stored: Any) -> dict[str, Any]:
 def public_values(values: dict[str, Any]) -> dict[str, Any]:
     """Effective values with secrets masked (never leak a token over the API). A masked secret is
     reported as "" plus a parallel `<key>.__set` boolean is added so the UI can show 'set'."""
+    from ems.feed_in import HISTORY
     from ems.planner.programs import KEY
     out = dict(values)
     out.pop(KEY, None)
+    out.pop(HISTORY, None)
     out.pop(PEBLAR_CONNECTION, None)
     out.pop(PEBLAR_TOKEN, None)
     for key in SECRET_KEYS - {PEBLAR_TOKEN}:

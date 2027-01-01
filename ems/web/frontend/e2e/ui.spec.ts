@@ -4731,6 +4731,9 @@ test.describe("EMS dashboard", () => {
       },
     ];
 
+    // A dashboard poll can still be in flight when a test ends.
+    test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
     async function mockUnconfirmedExport(page: Page, model = "spot_minus_tax") {
       // Keep the mock server on the same side of the cutoff as the browser.
       // A real post-cutoff dashboard correctly overrides the older browser clock.
@@ -4738,6 +4741,11 @@ test.describe("EMS dashboard", () => {
       delete dashboard.export_change;
       await page.route("**/api/dashboard", route => route.fulfill({ json: dashboard }));
       await page.clock.setFixedTime(new Date("2026-12-20T12:00:00"));
+      // The mock server runs on the real date, and its word overrides the browser date.
+      await page.route("**/api/dashboard", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), export_change: null } });
+      });
       let saved: Record<string, unknown> = {};
       await page.route("**/api/settings", async (route) => {
         if (route.request().method() === "POST") {

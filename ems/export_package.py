@@ -32,7 +32,7 @@ FINANCE_COLUMNS = (
     "day", "has_data", "price_coverage", "sample_coverage",
     "grid_cost_eur", "battery_cost_eur",
     "baseline_cost_eur", "saved_eur",
-    "solar_self_use_eur", "avoided_expensive_eur", "battery_contribution_eur",
+    "solar_self_use_eur", "avoided_expensive_eur", "battery_contribution_eur", "tax_refund_eur",
     "grid_import_kwh", "grid_export_kwh",
     "battery_charge_kwh", "battery_discharge_kwh",
 )
@@ -417,10 +417,12 @@ health check of production operation. All timestamps are **UTC, ISO-8601**. All 
 - **daily_finance.csv** — measured money per local day:
   `day, has_data, price_coverage, sample_coverage, grid_cost_eur, battery_cost_eur,
   baseline_cost_eur, saved_eur, solar_self_use_eur, avoided_expensive_eur,
-  battery_contribution_eur, grid_import_kwh, grid_export_kwh, battery_charge_kwh,
+  battery_contribution_eur, tax_refund_eur, grid_import_kwh, grid_export_kwh, battery_charge_kwh,
   battery_discharge_kwh`.
   `saved_eur` = no-battery baseline grid cost − actual grid cost − battery wear;
   the three `*_eur` breakdown fields partition `saved_eur` (B-36);
+  `tax_refund_eur` (already inside `grid_cost_eur`) is the estimated energy tax your supplier
+  refunds on grid power the battery fed back, empty when the supplier does not refund it;
   `price_coverage` (0..1) is how much of the day had a known price.
 - **audit_log.csv** — every decision, config change, override and AI check the system made:
   `id, ts, category, summary, detail` (detail is a JSON object).

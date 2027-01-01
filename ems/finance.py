@@ -27,6 +27,15 @@ plain-language parts that sum to it (wear included in each discharged kWh):
 - `battery_contribution_eur` — residual (unmatched discharge / rounding) so the three sum to
   `saved_eur`
 
+**Energy-tax refund (from 2027, `prices.battery_tax_refund`).** A supplier may leave grid power out
+of the energy tax when it was only stored in the battery and fed back through the same connection
+(Staatscourant 2026, 41157). `tax_refund_eur` is that tax over the grid-charged kWh the battery
+exported: what is used at home, charging loss and own solar get nothing. It lowers the actual grid
+cost only (a home without a battery has nothing to refund), so `grid_cost = import_cost −
+export_credit − tax_refund`, and it counts as shifted grid energy in the breakdown. What is
+in the battery at midnight counts as not bought and leaves first, so power charged before midnight
+and exported after it is not refunded: the figure errs on the low side.
+
 **Meter readings instead of snapshots.** With `meter_quarters` the grid energy of a quarter comes
 from the P1 registers, which also see what happens between two samples. The net difference with the
 snapshots is house load the samples missed, so it lands in the baseline too. A quarter without a
@@ -105,6 +114,7 @@ class DayFinance:
     # Share of the sampled time whose grid energy came from the meter readings (0 = snapshots).
     meter_coverage: float = 0.0
     export_basis: str | None = None
+    tax_refund_eur: float | None = None  # only when the supplier refunds
 
     def to_dict(self) -> dict:
         def r2(x: float | None) -> float | None:
@@ -119,6 +129,8 @@ class DayFinance:
             "grid_cost_eur": r2(self.grid_cost_eur),
             "import_cost_eur": r2(self.import_cost_eur),
             "export_credit_eur": r2(self.export_credit_eur),
+            **({"tax_refund_eur": r2(self.tax_refund_eur)}
+               if self.tax_refund_eur is not None else {}),
             "battery_cost_eur": r2(self.battery_cost_eur),
             "baseline_cost_eur": r2(self.baseline_cost_eur),
             "saved_eur": r2(self.saved_eur),
@@ -168,6 +180,46 @@ class _ChargePacket:
     source: str  # "solar" | "grid"
 
 
+class _StoredGridPower:
+    """Follows within one day how much of what the battery exports was bought from the grid."""
+
+    def __init__(self, start_kwh: float = 0.0) -> None:
+        # [kWh that can come out again, bought?]; the origin of the starting charge is unknown.
+        self._queue: deque[list] = deque([[start_kwh, False]] if start_kwh > 0.0 else [])
+
+    @classmethod
+    def starting_at(cls, soc_pct: float | None, usable_kwh: float, reserve_soc: float):
+        """Charge above the reserve counts as present. No reading, or the 0 a battery reports
+        before its first one, counts as a full battery: unknown origin earns nothing."""
+        return cls(max(0.0, (soc_pct or 100.0) - reserve_soc) / 100.0 * usable_kwh
+                   * math.sqrt(_AUTO_ETA))
+
+    def step(self, *, grid_w: float, solar_w: float, batt_w: float, hours: float) -> float:
+        """Returns the bought kWh that left the battery AND the home in this step. Solar serves
+        the house first; what the battery discharges is exported before solar is."""
+        kwh = abs(batt_w) * hours / 1000.0
+        if kwh <= 0.0:
+            return 0.0
+        if batt_w < 0.0:
+            load_w = grid_w + solar_w + batt_w
+            solar = min(kwh, max(0.0, solar_w - max(0.0, load_w)) * hours / 1000.0)
+            for part, bought in ((solar, False), (kwh - solar, True)):
+                if part > 0.0:
+                    self._queue.append([part * _AUTO_ETA, bought])
+            return 0.0
+        exported = min(1.0, max(0.0, -grid_w) / batt_w)
+        bought_kwh = 0.0
+        while kwh > 1e-12 and self._queue:
+            packet = self._queue[0]
+            take = min(kwh, packet[0])
+            bought_kwh += take if packet[1] else 0.0
+            packet[0] -= take
+            kwh -= take
+            if packet[0] <= 1e-12:
+                self._queue.popleft()
+        return bought_kwh * exported
+
+
 def day_finance(
     raw_rows: list[dict],
     price_rows: list[dict],
@@ -186,6 +238,8 @@ def day_finance(
     sample_interval_seconds: float = 900.0,
     max_hold_seconds: float | None = None,
     meter_quarters: Mapping[datetime, tuple[float, float]] | None = None,
+    usable_kwh: float = 10.8,
+    min_reserve_soc: float = 10.0,
 ) -> DayFinance:
     """One day's finance from raw samples (`ts`, `grid_power_w`, `battery_power_w`, optional
     `solar_power_w`; the caller windows the rows to the local day) and stored price slots
@@ -193,6 +247,8 @@ def day_finance(
 
     `meter_quarters` (`meter_counters.quarter_grid_energy`) replaces the grid energy of the
     quarters it covers; None keeps every quarter on the snapshots.
+
+    `usable_kwh` and `min_reserve_soc` only size the charge the day starts with (tax refund).
 
     `export_price_model` (+ `energy_tax_eur_per_kwh` / `fixed_feed_in_eur_per_kwh`) picks how
     exported energy is valued (see module docstring / `economics.export_value`); the default
@@ -242,6 +298,11 @@ def day_finance(
         export_fee_eur_per_kwh=export_fee_eur_per_kwh,
     )
     sources: set[str] = set()
+    socs = [(at, float(r["soc_pct"])) for r in raw_rows
+            if r.get("soc_pct") is not None and (at := _parse(r.get("ts"))) is not None]
+    first_soc = min(socs)[1] if socs else None
+    stored = _StoredGridPower.starting_at(first_soc, usable_kwh, min_reserve_soc)
+    refund = 0.0
     fixes = _meter_fixes(segments, meter_quarters) if meter_quarters else {}
     metered_seconds = 0.0
     for segment in segments:
@@ -296,6 +357,9 @@ def day_finance(
         dis_kwh = max(0.0, batt_w) * hours / 1000.0
         chg_kwh = max(0.0, -batt_w) * hours / 1000.0
         dis_priced += dis_kwh
+        if feed_in and feed_in.refund:
+            refund += feed_in.refund_rate(_floor(segment.start)) * stored.step(
+                grid_w=grid_w, solar_w=solar_w, batt_w=batt_w, hours=hours)
 
         # FIFO charge packets for the B-36 breakdown (priced slots only).
         if chg_kwh > 0.0:
@@ -345,6 +409,8 @@ def day_finance(
     # a correct partial-window saving (never full-day wear against priced-only revenue). Confidence
     # is signalled by `price_coverage`, not by blanking the numbers.
     if priced_seconds:
+        cost -= refund
+        avoided_expensive += refund
         battery_cost = dis_priced * degradation_eur_per_kwh
         saved = base_cost - cost - battery_cost
         # Reconcile FIFO attribution to the exact measured `saved` (floating residuals + unmatched
@@ -361,6 +427,7 @@ def day_finance(
             export_credit_eur=export_credit,
             export_basis=("estimate" if "estimate" in sources else next(iter(sources), None)),
             meter_coverage=meter_coverage,
+            tax_refund_eur=refund if feed_in and feed_in.refund else None,
         )
     # No priced slots at all → can't compute money figures; report energy only.
     return DayFinance(day, bool(segments), coverage, sample_coverage,
@@ -609,6 +676,16 @@ def day_vs_auto(
         import_fee_eur_per_kwh=import_fee_eur_per_kwh,
         export_fee_eur_per_kwh=export_fee_eur_per_kwh,
     )
+
+    if actual_grid_cost is not None and feed_in and feed_in.refund:
+        # AUTO never buys to store, so only the measured side can earn the energy tax back.
+        stored = _StoredGridPower.starting_at(
+            soc_by.get(slots[0]), usable_kwh, min_reserve_soc)
+        actual_grid_cost -= sum(
+            feed_in.refund_rate(s) * stored.step(
+                grid_w=actual_grid[s], solar_w=max(0.0, solar_by.get(s, 0.0)),
+                batt_w=batt_meas.get(s, 0.0), hours=_SLOT_H)
+            for s in slots if s in price_by)
 
     auto_grid, auto_batt = _simulate_auto_battery(
         slots, load_by, solar_by,

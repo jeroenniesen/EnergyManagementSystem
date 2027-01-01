@@ -110,6 +110,27 @@ def test_factory_picks_dayahead_without_a_token_and_keeps_tibber_as_default():
     assert isinstance(build_price_source({"prices.supplier": "zonneplan"}, AMS), MockPriceSource)
 
 
+
+def test_dayahead_source_delivers_the_market_price_and_can_trade():
+    # The source rebuilds each slot; the bare market price must survive, or trading stays blocked.
+    from ems.planner.trading import _build_path_t, trading_config_from_settings
+    from ems.settings import effective_settings
+
+    now = datetime(2027, 1, 14, 23, tzinfo=UTC)
+    spots = [0.03] * 68 + [0.45] * 16 + [0.11] * 12
+    src = DayAheadPriceSource(
+        tz=AMS, markup_eur_per_kwh=0.02, energy_tax_eur_per_kwh=0.1065, clock=lambda: now,
+        http_get=lambda u, p: _day(now.isoformat(), spots) if p["date"] == "15-01-2027"
+        else {"base": []})
+    slots = src.slots()
+    assert [s.market_eur_per_kwh for s in slots] == spots
+    cfg = trading_config_from_settings(effective_settings({
+        "prices.supplier": "zonneplan", "prices.supplier_markup_eur_per_kwh": 0.02,
+        "grid_fees.export_fee_eur_per_kwh": 0.02, "planner.trading_enabled": True}))
+    plan, gain, _, _ = _build_path_t(slots, now, cfg, soc_pct=10)
+    assert plan is not None and gain > 0.5
+
+
 def test_arming_accepts_a_dayahead_supplier():
     eff = {"connection.use_live_devices": True, "meters.p1_ip": "1.2.3.4",
            "battery.indevolt_ip": "1.2.3.5", "connection.use_live_prices": True}

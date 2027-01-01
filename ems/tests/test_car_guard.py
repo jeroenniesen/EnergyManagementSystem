@@ -131,7 +131,9 @@ def test_car_guard_holds_even_while_an_ev_charging_window_is_active(tmp_path):
         assert c.post("/api/settings", json={
             # Match export to import so the mock midday solar surplus cannot
             # make a later slot cheaper than the next one on a flat tariff.
-            "prices.export_price_model": "net_metering",
+            # (net metering itself is refused from 2027.)
+            "prices.export_price_model": "fixed",
+            "prices.fixed_feed_in_eur_per_kwh": 0.25,
             "ev.advice_enabled": True,
             "ev.schedule": json.dumps(_all_days_enabled(min_pct=80)),
         }).is_success

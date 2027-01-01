@@ -276,6 +276,8 @@ when no history store is configured. Cached in-process per (local day, relevant 
 
 `GET /api/finance` totals also carry `baseline_cost_eur` (same home without a battery, same priced
 slots) — `baseline − saved = grid_cost + battery_cost` (the Insights bill waterfall).
+Days carry `tax_refund_eur` only when `prices.battery_tax_refund` is on: the estimated energy tax on
+grid power the battery fed back (from 2027). `grid_cost = import_cost − export_credit − tax_refund`.
 
 ## Roles: admin configures, user uses (security review S1)
 

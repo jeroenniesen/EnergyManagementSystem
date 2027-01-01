@@ -21,6 +21,17 @@ final class CarPlanSnapshotTests: XCTestCase {
         XCTAssertEqual(HomeWeek(days).saved, -0.35)
     }
 
+    func testHomeWeekAddsTheTaxRefundOnlyForDaysThatHaveOne() throws {
+        let days = try JSONDecoder.ems.decode([FinanceDay].self, from: Data(#"""
+        [
+          {"day":"2027-01-03","has_data":true,"grid_cost_eur":1.9,"import_cost_eur":2,"export_credit_eur":0.1,"saved_eur":-0.25},
+          {"day":"2027-01-04","has_data":true,"grid_cost_eur":1.7,"import_cost_eur":2,"export_credit_eur":0.1,"tax_refund_eur":0.2,"saved_eur":-0.05}
+        ]
+        """#.utf8))
+        XCTAssertEqual(HomeWeek([days[0]]).refund, 0)
+        XCTAssertEqual(HomeWeek(days).refund, 0.2)
+    }
+
     func testHomeWeekUsesMatchingDaysAndPreservesLosses() throws {
         let days = try JSONDecoder.ems.decode([FinanceDay].self, from: Data(#"""
         [

@@ -7,6 +7,8 @@ public struct HomeWeek: Sendable {
     public let grid: Double?
     public let buy, credit, wear, baseline: Double?
     public let saved: Double?
+    /// Energy tax the supplier refunds. Zero for days without one.
+    public let refund: Double
     public let provisional: Bool
     public let partial: Bool
     public let dates: Set<String>
@@ -23,6 +25,7 @@ public struct HomeWeek: Sendable {
         grid = sum(\.gridCostEur)
         buy = sum(\.importCostEur)
         credit = sum(\.exportCreditEur)
+        refund = (priced.reduce(0) { $0 + ($1.taxRefundEur ?? 0) } * 100).rounded() / 100
         wear = sum(\.batteryCostEur)
         baseline = sum(\.baselineCostEur)
         saved = sum(\.savedEur)
