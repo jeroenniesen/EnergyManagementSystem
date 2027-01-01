@@ -7,6 +7,8 @@ controller and its data alone. For a fresh lab installation, see the [signed upd
 
 ## Run the disposable tests
 
+For an existing Mac mini, follow the [Dutch step-by-step pilot guide](mac-mini-pilot.md) to test installation, updates and recovery together.
+
 From a clean development checkout with the public starter config, Python 3.12+
 and a local Linux Docker Engine supporting API 1.45, run these separately.
 

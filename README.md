@@ -47,6 +47,8 @@ git checkout --detach vX.Y.Z  # replace with that version
 
 ### Isolated deployment pilots
 
+Start with the [Dutch Mac mini installation and test guide](docs/mac-mini-pilot.md) to try the container alongside an existing EMS installation.
+
 See [managed containers](docs/managed-container.md) for the watch-only Mac and Linux
 pilot, [signed updates](docs/container-updates.md) for version selection and rollback,
 [local recovery](docs/container-recovery.md) for encrypted export and test restores,
