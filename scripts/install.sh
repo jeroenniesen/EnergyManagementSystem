@@ -212,6 +212,7 @@ if [ "$OS" = "Darwin" ]; then
 PLIST
   launchctl unload "$PLIST" 2>/dev/null || true
   launchctl load "$PLIST"
+  # The watchdog uses --no-sync and --frozen to leave the running venv and lockfile alone.
   cat > "$WD_PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -220,8 +221,6 @@ PLIST
   <key>WorkingDirectory</key><string>$REPO</string>
   <key>ProgramArguments</key>
   <array>
-    <!-- --no-sync --frozen: a tick must never (re)install packages into the venv EMS runs from,
-         nor re-lock uv.lock. -->
     <string>$UV</string><string>run</string><string>--no-sync</string><string>--frozen</string>
     <string>python</string>
     <string>-m</string><string>ems.watchdog</string><string>--once</string>

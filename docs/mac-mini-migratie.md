@@ -48,6 +48,12 @@ cd "$bron"
 
 De oefening maakt een tijdelijke privékopie. De overdracht verloopt via een lokale pipe naar een tijdelijke container zonder netwerk. Alleen de benoemde bestanden gaan mee. Het programma controleert de inhoud, de versie, de Python-broncode van Core, de project- en afhankelijkheidsbestanden, het databaseschema en de lokale sleutels. Een tweede kopie start met proefbronnen en zonder voertuigbestanden. Twee opeenvolgende gereedheidscontroles moeten bij dezelfde start horen. De proef laat het oorspronkelijke proces draaien. Bij normale afloop ruimt ze het tijdelijke volume op. Een afgebroken proef kan gevoelige kopieën achterlaten. Controleer die op eigendom en gebruik geen algemene Docker-opruimactie.
 
+### Als de controle van de LaunchAgents stopt
+
+De standaardwatchdog van v0.51.0 bevatte ongeldig XML-commentaar. Bij een upgrade met de gerepareerde installer krijgt de watchdog geldig XML. De bijgewerkte migratiecontrole herkent ook het exacte oude commentaar in het geheugen. Beide startopdrachten en de omgevingsvariabelen worden nog steeds gecontroleerd. De controle schrijft geen LaunchAgents terug.
+
+Bij `invalid_service_plist` (EMS) of `invalid_watchdog_plist` (watchdog) kon EMS het betreffende bestand niet lezen als een geldige property list. Laat beide diensten draaien. Controleer lokaal de herkomst en eventuele eigen aanpassingen. Gebruik bij een standaardinstallatie de reguliere upgrade naar de gerepareerde versie en bouw een nieuw image van dezelfde commit. Herhaal `check` en `rehearse` voordat je een overdracht plant. Stop bij een aanhoudende fout. Deel geen plist-inhoud.
+
 Bij een fout geeft de proef alleen de fase terug. Bij `transfer_permission_denied` controleer je de leesrechten in het gebouwde image. Houd de private umask aan. Bij `transfer_source_mismatch` of `transfer_version_mismatch` vergelijk je de schone bouwmap en bronversie. Bij `transfer_insufficient_space` controleer je de vrije ruimte in Docker. Bij `transfer_integrity` controleer je de kopie. Bij `configuration_identity_or_keys` controleer je de standaardconfiguratie, beheerder en sleutelbestanden lokaal. Bij `observation_mode_setup` of `offline_startup_check` laat je de huidige dienst draaien en onderzoek je eerst de proefkopie. Stuur geen gevoelige bestanden mee.
 
 **Stop hier voor de beslissing over de echte omschakeling.** Meld alleen versies, controles, aantallen en foutcategorieën. Deel geen logregels, namen, sleutels, tokens of exports.
