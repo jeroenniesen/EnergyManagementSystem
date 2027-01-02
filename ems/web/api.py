@@ -171,14 +171,22 @@ from ems.readiness import Readiness, compute_readiness, home_state
 from ems.remote.devices import (
     DEVICE_BODY_PATHS,
     DEVICE_KIND,
+    LARGE_PHONE_PATHS,
     MAX_SIGNED_BODY,
     OPTIONS_PATH,
+    PHONE_BODY_LIMIT,
+    PHONE_BODY_ROUTES,
+    PHONE_LIMITS,
+    PHONE_ROUTES,
+    PHONE_SETTINGS,
+    PHONE_WRITES,
     PREFERENCES_PATH,
     REMOTE_CONTROL_ROUTES,
     REMOTE_INTENTS,
     SIGNATURE_HEADER,
     DeviceAuthError,
     DeviceStore,
+    can_manage_phone,
 )
 from ems.reporting import (
     apply_year_totals,
@@ -2533,7 +2541,8 @@ def create_app(
             size += len(chunk)
             if size > limit:
                 return None
-            chunks.append(chunk)
+            if chunk:
+                chunks.append(chunk)
             if not message.get("more_body", False):
                 return b"".join(chunks)
 
@@ -2573,9 +2582,15 @@ def create_app(
                 is_write_method = scope.get("method", "GET").upper() in _WRITE_METHODS
                 # Signed LAN routes with bodies. Read them here (capped) so the
                 # device signature can cover it, then hand the same bytes on to the route.
-                if (path in DEVICE_BODY_PATHS and scope.get("method", "GET").upper() == "POST"
-                        and SIGNATURE_HEADER in Request(scope).headers):
-                    body = await _read_capped_body(receive, MAX_SIGNED_BODY)
+                verb = scope.get("method", "GET").upper()
+                phone_write = (verb, path) in PHONE_WRITES
+                if (not scope.get("ems_remote") and SIGNATURE_HEADER in Request(scope).headers
+                        and ((verb, path) in PHONE_BODY_ROUTES
+                             or (verb, path) in REMOTE_CONTROL_ROUTES
+                             or (path in DEVICE_BODY_PATHS and verb == "POST"))):
+                    large = phone_write and path in LARGE_PHONE_PATHS
+                    limit = PHONE_BODY_LIMIT if large else MAX_SIGNED_BODY
+                    body = await _read_capped_body(receive, limit)
                     if body is None:
                         await JSONResponse({"detail": "request body too large"},
                                            status_code=413)(scope, receive, send)
@@ -2630,6 +2645,26 @@ def create_app(
                             await _auth_error()(scope, receive, send)
                             return
                         method = scope.get("method", "GET").upper()
+                        # Scope elevation to this verified request only. Keep the device
+                        # identity (including its audit trail), never simulate a session.
+                        management = can_manage_phone(principal) and (method, path) in PHONE_ROUTES
+                        # Do not let a new body reader expand rights on a VIEW-tier path.
+                        if (phone_write and principal.kind == DEVICE_KIND and not management
+                                and not path.startswith("/api/remote/devices/self/push")):
+                            await _forbidden_error()(scope, receive, send)
+                            return
+                        if management:
+                            # One per-device budget across LAN and relay, checked after signing.
+                            gate = app.state.remote_app
+                            key = principal.device_id
+                            if phone_write and (not gate.management_rate.allow(key) or (
+                                    path == "/api/setup/discover"
+                                    and not gate.discovery_rate.allow(key))):
+                                await JSONResponse({"detail": "slow down"}, status_code=429)(
+                                    scope, receive, send)
+                                return
+                            scope["ems_phone_management"] = True
+                            principal = replace(principal, token_tier="admin")
                         rank = effective_rank(principal.role, principal.kind,
                                               principal.token_tier)
                         # Homeowner review gap 2: a phone the admin allowed control may run the
@@ -2639,27 +2674,32 @@ def create_app(
                             scope.get("ems_remote") and scope.get("ems_remote_control")
                             and getattr(principal, "remote_control", False)
                             and (method, path) in REMOTE_CONTROL_ROUTES)
-                        # The identical, signed preference request also works on the LAN.
-                        # No other LAN write gets this device-specific permission.
+                        local_control = (
+                            not scope.get("ems_remote") and can_manage_phone(principal)
+                            and (method, path) in REMOTE_CONTROL_ROUTES
+                        )
+                        # The narrower battery permission still allows local preferences.
                         local_preference = (
                             not scope.get("ems_remote") and method == "POST"
                             and path in (PREFERENCES_PATH, OPTIONS_PATH)
                             and principal.kind == DEVICE_KIND
                             and principal.remote_control and principal.role == "admin"
                         )
-                        if remote_control or local_preference:
+                        if remote_control or local_preference or local_control:
                             rank = min(role_rank(principal.role), int(Tier.OPERATE))
                         if rank < int(required_tier(path, method)):
                             await _forbidden_error()(scope, receive, send)
                             return
                         # #501 second layer: the remote listener is VIEW for everyone, whatever
                         # its allowlist says (ems/remote/gate.py marks those requests).
-                        if scope.get("ems_remote") and not remote_control and int(
+                        if scope.get("ems_remote") and not (remote_control or management) and int(
                             required_tier(path, method)
                         ) > int(Tier.VIEW):
                             await _forbidden_error()(scope, receive, send)
                             return
-                        if requires_session(path) and principal.kind != "session":
+                        if requires_session(path) and principal.kind != "session" and not (
+                            management and path == "/api/setup/discover"
+                        ):
                             await _forbidden_error()(scope, receive, send)
                             return
                         scope["auth_principal"] = principal
@@ -3702,6 +3742,8 @@ def create_app(
             return {
                 "required": True,
                 "authenticated": principal is not None,
+                **({"phone_management": can_manage_phone(principal)}
+                   if principal and principal.kind == DEVICE_KIND else {}),
                 "onboarding_needed": not app.state.users_exist,
                 "user": ({"username": principal.username, "role": principal.role,
                           "language": language}
@@ -4356,7 +4398,8 @@ def create_app(
             return JSONResponse(get_override())
         # Away from home a phone may only hold the battery full (or clear): never export or
         # discharge on someone's behalf from outside the house.
-        if request.scope.get("ems_remote") and not (
+        phone = can_manage_phone(request.scope.get("auth_principal"))
+        if (request.scope.get("ems_remote") or phone) and not (
                 isinstance(raw_intent, str) and raw_intent in REMOTE_INTENTS):
             return JSONResponse({"detail": "intent_not_allowed_remotely",
                                  "allowed": sorted(REMOTE_INTENTS)}, status_code=403)
@@ -7285,13 +7328,16 @@ def create_app(
                 effective_rank(principal.role, principal.kind, principal.token_tier)
                 if principal is not None else None
             )
+            # A separately approved admin phone gets the same readiness checks
+            # and explicit control confirmation as an interactive administrator.
             if not go_live.actor_may_go_live(
                 principal, admin_rank=int(Tier.ADMIN), rank=rank,
+                confirmed_phone=request.scope.get("ems_control_confirmed", False),
             ):
                 return JSONResponse(
                     {"detail": "go_live_admin_only",
-                     "message": "Only an admin signed in with a password can turn on battery "
-                                "control."},
+                     "message": "An administrator session or a confirmed admin phone is required "
+                                "to enable battery control."},
                     status_code=403,
                 )
             readiness = await asyncio.to_thread(_go_live_readiness, _now_utc())
@@ -7385,12 +7431,15 @@ def create_app(
                 )
             except SettingsConflict:
                 return JSONResponse({"detail": "plan changed"}, status_code=409)
-        elif request.headers.get("X-EMS-Expected-Limits") and not preferences_only:
+        elif request.scope.get("ems_signed_limits") or (
+            request.headers.get("X-EMS-Expected-Limits") and not preferences_only
+        ):
             # Optional for older clients. Compare only physical limits, never arbitrary keys.
             allowed = {"control.grid_fuse", "control.grid_limit_w", "ev.circuit_a",
                        "ev.charger_kw", "house.charger_load_balancing"}
             try:
-                baseline = json.loads(request.headers["X-EMS-Expected-Limits"])
+                baseline = request.scope.get("ems_signed_limits") or json.loads(
+                    request.headers["X-EMS-Expected-Limits"])
                 if (not isinstance(baseline, dict) or not clean.keys() <= baseline.keys() <= allowed
                         or not all(v is None or isinstance(v, (str, int, float))
                                    for v in baseline.values())):
@@ -7487,6 +7536,23 @@ def create_app(
             return JSONResponse(
                 {"detail": "settings store not configured"}, status_code=503
             )
+        if request.scope.get("ems_phone_management"):
+            if not isinstance(body, dict) or not body or "X-EMS-Expected-Limits" in request.headers:
+                return JSONResponse({"detail": "signed_settings_required"}, status_code=422)
+            confirmed = body.pop("_confirm_control", None)
+            if {go_live.WATCH_ONLY_KEY, go_live.OPERATIONAL_KEY} & body.keys():
+                if confirmed is not True:
+                    return JSONResponse({"detail": "confirm_battery_control"}, status_code=409)
+                request.scope["ems_control_confirmed"] = True
+            baseline = body.pop("_expected_limits", None)
+            group = next((keys for keys in PHONE_LIMITS if keys & body.keys()), None)
+            if group:
+                if (not body.keys() <= group or not isinstance(baseline, dict)
+                        or baseline.keys() != group):
+                    return JSONResponse({"detail": "invalid limit baseline"}, status_code=422)
+                request.scope["ems_signed_limits"] = baseline
+            elif baseline is not None or not body.keys() <= PHONE_SETTINGS:
+                return JSONResponse({"detail": "unsupported_phone_settings"}, status_code=403)
         # Two-role model (S1): below ADMIN only the everyday keys in authz.USER_SETTINGS_KEYS may
         # be written (season switch, vacation, heating ticks, the Car tab). Everything else lives
         # behind Manage and is admin-only — checked on the raw keys, before any validation, so a
@@ -7501,8 +7567,8 @@ def create_app(
                 # Same answer the go-live gate gives, so the Settings page explains it.
                 return JSONResponse(
                     {"detail": "go_live_admin_only",
-                     "message": "Only an admin signed in with a password can turn on battery "
-                                "control."},
+                     "message": "An administrator session or a confirmed admin phone is required "
+                                "to enable battery control."},
                     status_code=403,
                 )
             if admin_keys:
@@ -7633,7 +7699,7 @@ def create_app(
         """
         from ems import discovery
 
-        if request.scope.get("ems_remote"):
+        if request.scope.get("ems_remote") and not request.scope.get("ems_phone_management"):
             return JSONResponse({"detail": "local_admin_required"}, status_code=403)
         if _discover_lock.locked():
             return JSONResponse({"detail": "discovery already running"}, status_code=409)

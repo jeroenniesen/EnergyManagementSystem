@@ -5,6 +5,13 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.50.0] - 2027-01-02
+
+- Administrators can enable **Full management in the app** per paired iPhone or Duo
+  under Settings → Remote access → Phones. The app can then manage settings, pair
+  devices and switch permitted plugs at home and away. Existing pairings keep
+  their current rights until approved.
+- Today shows where energy goes in your home, including the car and individual appliances.
 - Add every device the same way: choose **Add device** under Settings → My
   home. EMS searches by itself. Pick the device, give access only if it asks
   for it, check a live reading and choose Add. All towers of one home battery

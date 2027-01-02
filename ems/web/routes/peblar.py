@@ -16,6 +16,7 @@ from ems.settings import PEBLAR_TOKEN as TOKEN
 from ems.sources.charger import State
 from ems.sources.peblar_rest import PeblarRestReader
 from ems.storage.settings import SettingsConflict
+from ems.web.authz import restricted_remote
 from ems.web.routes.house_import import review
 
 _log = logging.getLogger(__name__)
@@ -96,7 +97,7 @@ def register(router, storage, audit, admin, settings, evidence, lock):
 
     @router.post("/api/settings/house/peblar")
     async def pair(request: Request):
-        if request.scope.get("ems_remote") or not admin(request):
+        if restricted_remote(request) or not admin(request):
             raise HTTPException(403, "local_admin_required")
         state = request.app.state
         if not state.peblar_live or storage is None or managed():

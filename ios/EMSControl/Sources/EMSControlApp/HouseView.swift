@@ -125,7 +125,7 @@ private final class HouseEditor {
                     throw RemoteAccessFailure.notAvailableAway
                 }
                 next = try await client.houseLayout(action, current: snapshot, layout: layout)
-                next.editable = next.editable && !client.usesDeviceAuthentication
+                next.editable = next.editable && !client.restrictedPhone
             }
             guard current == store.connectionRevision, current == revision, !Task.isCancelled else { return }
             store.receiveAppearance(next.appearance)
@@ -310,8 +310,8 @@ struct HouseView: View {
                         .disabled(model.dirty)
                         .id(store.connectionRevision)
                 }
-                if let client = store.installationReadClient, client.usesDeviceAuthentication,
-                   let url = installationWebLink(client.baseURL, fragment: "manage/settings/house") {
+                if let client = store.installationReadClient, client.restrictedPhone,
+                   !client.isAway, let url = installationWebLink(client.baseURL, fragment: "manage/settings/house") {
                     Link(destination: url) {
                         Label(goalText("Mijn huis beheren in de browser", "Manage my home in the browser"),
                               systemImage: "arrow.up.right.square").frame(minHeight: 44)
@@ -948,7 +948,7 @@ private struct EquipmentEditor: View {
                     if busy { ProgressView() }
                     if !error.isEmpty { Text(error) }
                     if !store.demoSessionActive, let client = store.installationReadClient,
-                       let url = installationWebLink(client.baseURL, fragment: "setup") {
+                       !client.isAway, let url = installationWebLink(client.baseURL, fragment: "setup") {
                         Link(isBattery ? goalText("Torens koppelen via Setup","Connect towers in Setup")
                             : goalText("P1 koppelen via Setup","Connect P1 in Setup"), destination: url)
                     }
@@ -1173,7 +1173,7 @@ private struct HomeSetupSteps: View {
                 if !model.guideError.isEmpty {
                     Text(model.guideError).font(.callout)
                     if index == 1, let client = store.installationReadClient,
-                       let url = installationWebLink(client.baseURL,fragment:"manage/settings/house") {
+                       !client.isAway, let url = installationWebLink(client.baseURL,fragment:"manage/settings/house") {
                         Link(goalText("Zoeken als beheerder in de browser ↗","Search as admin in the browser ↗"),destination:url)
                             .frame(minHeight:44)
                     } else {
@@ -1208,7 +1208,7 @@ private struct HomeSetupSteps: View {
     @ViewBuilder private func connection(_ kind:String, address:String = "") -> some View {
         if kind == "p1" {
             if let client = store.installationReadClient,
-               let url = installationWebLink(client.baseURL,fragment:"setup") {
+               !client.isAway, let url = installationWebLink(client.baseURL,fragment:"setup") {
                 Link("HomeWizard P1 · Setup ↗",destination:url).frame(minHeight:44)
             } else { Text(name(kind)) }
         } else {

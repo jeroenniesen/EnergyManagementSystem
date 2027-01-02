@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { DestinationsView, summary } from "./EnergyDestinations";
-import { biggest, destinationsModel, layout, type PlugReport, type PlugUse } from "./energyDestinations";
+import { biggest, destinationsModel, layout, type PlugReport, type PlugUse } from "./energyDestinationsModel";
 
 const DAY = {
   has_data: true, period: "day", unit: "kWh",

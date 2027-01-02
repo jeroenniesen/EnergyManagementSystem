@@ -98,6 +98,7 @@ class Principal:
     device_id: str | None = None  # #503: kind 'device', a paired phone (ems/remote/devices.py)
     remote_control: bool = False  # a paired phone the admin allowed to control the battery
     device_name: str | None = None  # the paired phone's name (audit)
+    phone_management: bool = False  # separate, explicit grant for the owner's paired iPhone
 
 
 class UsernameTaken(Exception):

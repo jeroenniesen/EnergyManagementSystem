@@ -6,8 +6,8 @@ socket it came in on, never from a header. Everything here is deny by default:
 
 - remote access off (``remote.enabled``, default off) → every request is 404;
 - ``GET`` on an explicit allowlist and signed per-phone reminder requests.
-  Anything else is 404 — writes, settings,
-  users, tokens, invites, export, admin, restart, login and the SPA alike. Only approved
+  Separately approved admin phones also have an exact set of native app calls
+  (PHONE_ROUTES). No user management, pairing, token issuance, login or SPA. Only approved
   devices can use the signed control and plan preference routes (``REMOTE_CONTROL_ROUTES``),
   with a tight per-phone budget. Plan preference writes also require the admin role.
 - the credential must be a paired phone's **device token with a valid signature** (#503,
@@ -31,12 +31,19 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from .devices import (
+    LARGE_PHONE_PATHS,
     MAX_SIGNED_BODY,
     OPTIONS_PATH,
+    PHONE_BODY_LIMIT,
+    PHONE_BODY_ROUTES,
+    PHONE_ROUTES,
+    PHONE_WRITES,
     PREFERENCES_PATH,
     REMINDER_PATH,
     REMOTE_CONTROL_BODY_PATHS,
     REMOTE_CONTROL_ROUTES,
+    SIGNATURE_HEADER,
+    can_manage_phone,
 )
 from .devices import DeviceAuthError as DeviceRefused
 
@@ -179,7 +186,8 @@ async def _read_body(receive, limit: int) -> bytes | None:
         size += len(chunk)
         if size > limit:
             return None
-        chunks.append(chunk)
+        if chunk:
+            chunks.append(chunk)
         if not message.get("more_body", False):
             return b"".join(chunks)
 
@@ -215,6 +223,8 @@ class RemoteGate:
         self._resolve = resolve
         self.failures = _FailureLimiter(clock)
         self.rate = _TokenRate(clock)
+        self.management_rate = _TokenRate(clock, window=60.0, limit=30)
+        self.discovery_rate = _TokenRate(clock, window=60.0, limit=5)
         self.reminder_rate = _TokenRate(clock, window=60.0, limit=6)
         self.control_rate = _TokenRate(clock, window=CONTROL_WINDOW_S, limit=CONTROL_LIMIT)
         self.control_day = _TokenRate(clock, window=86400.0, limit=CONTROL_DAY_LIMIT)
@@ -239,19 +249,31 @@ class RemoteGate:
         is_control = (method, path) in REMOTE_CONTROL_ROUTES
         # A signed, one-use reminder ticket can only address the original phone.
         reminder = method == "POST" and path == REMINDER_PATH
-        if not (is_control or reminder or (method in READ_METHODS and path in REMOTE_READ_PATHS)):
+        existing = is_control or reminder or (method in READ_METHODS and path in REMOTE_READ_PATHS)
+        management = (method, path) in PHONE_ROUTES
+        mutation = (method, path) in PHONE_WRITES
+        if not existing and not management:
             await _json(send, 404, {"detail": "not found"})
             return
         if self._resolve is None:
             await _json(send, 404, {"detail": "not found"})
             return
         token = _bearer(scope)
+        if not token and not existing:
+            await _json(send, 404, {"detail": "not found"})
+            return
         if not token:
             await _json(send, 401, {"detail": "unauthorized"})
             return
         body: bytes | None = None
-        if reminder or (is_control and path in REMOTE_CONTROL_BODY_PATHS):
-            body = await _read_body(receive, MAX_SIGNED_BODY)
+        if (method, path) in PHONE_BODY_ROUTES or reminder or (
+                is_control and path in REMOTE_CONTROL_BODY_PATHS):
+            large = mutation and path in LARGE_PHONE_PATHS
+            if large and not any(k.lower() == SIGNATURE_HEADER.encode() and v
+                                 for k, v in scope.get("headers", [])):
+                await _json(send, 404, {"detail": "not found"})
+                return
+            body = await _read_body(receive, PHONE_BODY_LIMIT if large else MAX_SIGNED_BODY)
             if body is None:
                 await _json(send, 413, {"detail": "request body too large"})
                 return
@@ -277,6 +299,9 @@ class RemoteGate:
         if not self.rate.allow(rate_key):  # per phone
             await _json(send, 429, {"detail": "slow down"},
                         [(b"retry-after", str(int(PER_TOKEN_WINDOW_S)).encode())])
+            return
+        if not existing and not can_manage_phone(principal):
+            await _json(send, 404, {"detail": "not found"})
             return
         if reminder and not self.reminder_rate.allow(rate_key):
             await _json(send, 429, {"detail": "slow down"})

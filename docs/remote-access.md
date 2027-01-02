@@ -2,9 +2,9 @@
 
 How to reach the EMS web UI and the iOS app from **outside** your home network, safely.
 
-> **TL;DR** — the EMS port is **never** exposed to the public internet. Remote access is your LAN
-> reached over a **VPN**. Before you connect from outside, set a **web access token** and turn on
-> **`web.require_auth`** so every read (not just control) needs that token.
+For the iPhone app, use the [paired phone relay](remote-pairing.md). For the web interface,
+use your home network or VPN. Keep the EMS port private. The VPN and shared-token notes
+below describe the original LAN setup.
 
 ## Supported model: VPN to the LAN (v1)
 
@@ -24,15 +24,13 @@ Why this and not a public tunnel/proxy:
   entered token (`ios/EMSControl/README.md`), and sends `Authorization: Bearer <token>` on every
   request — reads included.
 
-### Planned: the EMS relay (#505)
+### EMS relay for paired iPhones
 
-A second path is **being built**: a self-hosted relay (`ems-relay`) that the Mini
-dials out to. TLS ends on the Mini, the relay only routes on the hostname and never sees data, and
-remote requests reach EMS on a separate loopback listener. It will be **off by default** and
-**read-only** remotely at first; the app pins the Mini's key, and browser access is a separate
-opt-in. Design, trust boundaries and threat model:
-[`adr/2026-12-08-ems-relay.md`](adr/2026-12-08-ems-relay.md). Until it ships, VPN is the only
-supported remote path.
+The Mini opens the connection to the relay. The app pins the Mini's TLS key. Enable the
+relay on the Mini, pair at home and review each phone in **Settings → Remote access → Phones**.
+A local administrator can confirm **Full management in the app** once per administrator
+phone. The [pairing guide](remote-pairing.md) details permissions and revocation.
+The relay does not serve the web interface.
 
 **Push through the relay (#502, [`relay-push.md`](relay-push.md)):** a Mini without its own APNs
 key pushes to its paired phones through the relay. Each phone registers an X25519 key at home;
@@ -44,16 +42,15 @@ without contact, and "back online" after 10 minutes of steady contact.
 arrive on the loopback listener (127.0.0.1:8081, only the Mini's own Caddy connects) are:
 
 - **off by default**: every request is 404 until an admin turns remote access on;
-- **allowlisted**: only `GET` on an explicit list of read routes; every other route and method —
-  writes, settings, users, tokens, invites, export, restart, login, the SPA — is 404.
-  `ems/tests/test_remote_gate.py` walks the whole route table against the list;
+- **allowlisted** by method and path. The default read list, battery actions and native
+  management operations have separate rules. Login, user management, pairing, token issuance,
+  backups, server restarts and the web interface are outside the relay;
 - **paired phones only** (#503, [`remote-pairing.md`](remote-pairing.md)): the credential is a
   device token from pairing the iOS app by QR on the LAN, VIEW-scoped and bound to a Secure
   Enclave key: every request is signed (method, path, query, time, a one-time nonce). 90 days
   absolute (the app renews on the LAN), 14 days idle, at most 5 phones per user. Sessions and
   access tokens of every tier are refused remotely; legacy shared-token installs get nothing;
-- **VIEW for everyone**: the allowlist holds reads only, and the app itself caps remote requests at
-  VIEW as a second layer;
+- **checked again by the app** against the current owner's role and that phone's permissions;
 - **liveness only** on `/health/live`; failing credentials are throttled after a burst while valid
   tokens always pass (nobody can lock the owner out); each token is rate limited; forwarded headers
   are dropped before the app sees them.
@@ -110,7 +107,7 @@ states and shared test vectors are in [`remote-pairing.md`](remote-pairing.md).
 ### Explicitly out of scope for v1
 
 Cloudflare Tunnel/Access, Tailscale, and any public reverse proxy / hosted proxy are **not**
-supported paths in v1 (the planned EMS relay above is the one reviewed exception: it does not
+supported paths in v1 (the EMS relay above is the one reviewed exception: it does not
 terminate TLS). They add a public hostname, third-party trust, and forwarded-header handling
 that this design deliberately avoids. If one is ever adopted, it needs its own review: proxy-header
 trust list, the proxy's own auth (SSO / service token), and TLS termination.
@@ -166,7 +163,7 @@ Settings that make the EMS host open an HTTP connection are SSRF-hardened:
 - **Meter / battery IP fields**: IP or hostname only — not a full URL with a path.
 - **`notify.ntfy_topic`**: no `/`, `?`, or `#` (topic is appended as a path segment).
 
-## Control permissions
+## Legacy LAN control permissions
 
 - **Single token** for both reading and control (manual override, settings, mode changes). There is
   no separate read-only credential in v1.

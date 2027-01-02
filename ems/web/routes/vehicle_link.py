@@ -407,16 +407,17 @@ def register(app, ctx, legacy, audit):
     async def vehicle_link(request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
         principal = request.scope.get("auth_principal")
-        require(not request.scope.get("ems_remote"), "local_admin", 403)
+        managed = request.scope.get("ems_phone_management") is True
+        require(not request.scope.get("ems_remote") or managed, "local_admin", 403)
         if principal is not None:
             require(
-                principal.kind != "device"
+                (principal.kind != "device" or managed)
                 and effective_rank(principal.role, principal.kind, principal.token_tier)
                 >= int(Tier.ADMIN),
                 "local_admin",
                 403,
             )
-            owner = (principal.user_id, principal.token_id)
+            owner = (principal.user_id, principal.device_id if managed else principal.token_id)
         else:
             require(legacy(request), "local_admin", 403)
             owner = (0, 0)

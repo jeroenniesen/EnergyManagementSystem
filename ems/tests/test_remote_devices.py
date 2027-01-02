@@ -308,7 +308,7 @@ def test_the_device_list_shows_no_secrets(store):
     rows = run(store.s.list_devices())
     assert [r["name"] for r in rows] == ["Kitchen"]
     assert set(rows[0]) == {"id", "name", "username", "created_at", "last_used_at", "expires_at",
-                            "expired", "control"}
+                            "expired", "control", "management"}
 
 
 # routes, through the real app ----------------------------------------------------------------
@@ -382,8 +382,8 @@ def test_pairing_flow_over_the_lan(web):
     assert web.lan.post("/api/settings/house", auth=auth).status_code == 403
     assert web.lan.post("/api/settings", auth=auth).status_code == 403
     assert web.lan.post("/api/override", auth=auth).status_code == 403
-    # A device request never carries a body: refused before anything reads it.
-    assert web.lan.post("/api/override", json={}, auth=auth).json()["detail"] == "bad_signature"
+    # The signature alone grants no permission, even for a signed body.
+    assert web.lan.post("/api/override", json={}, auth=auth).status_code == 403
     assert web.lan.get("/api/remote", auth=auth).status_code == 403
     assert web.lan.get("/api/remote/devices", auth=auth).status_code == 403
     # Without the signature the token is nothing.
@@ -726,3 +726,172 @@ def test_active_vacation_is_private_to_admins_with_control(web, monkeypatch):
     assert web.lan.get(path, headers=web.session).json()["active"]["mode"] == "trip"
     for client in (web.lan, TestClient(web.app.state.remote_app)):
         assert client.get(path, auth=auth).status_code == 403
+
+
+def test_full_phone_management_requires_separate_scoped_approval(web):
+    body, auth = claim(web, "Duo")
+    other, second = claim(web, "second")
+    reader, _ = claim(web, "reader", web.reader)
+    web.app.state.remote_enabled = True
+    remote = TestClient(web.app.state.remote_app)
+    phone = body["device_id"]
+    path = f"/api/remote/devices/{phone}/management"
+    approval = {"enabled": True, "confirm": phone}
+    assert web.lan.post(path, headers=web.access, json=approval).status_code == 403
+    assert web.lan.post(path, headers=web.reader, json=approval).status_code == 403
+    assert web.lan.post(path, headers=web.session, json={"enabled": True}).status_code == 422
+    assert web.lan.post(path.replace(phone, reader["device_id"]), headers=web.session,
+                        json=dict(approval, confirm=reader["device_id"])).status_code == 409
+    assert web.lan.post(path.replace("management", "control"), headers=web.session,
+                        json={"enabled": True}).status_code == 200
+    assert not remote.get("/api/auth", auth=auth).json()["phone_management"]
+    assert remote.get("/api/settings", auth=auth).status_code == 404
+    assert web.lan.post(path, headers=web.session, json=approval).status_code == 200
+    assert remote.get("/api/settings", auth=second).status_code == 404
+    assert remote.post("/api/push/devices", auth=second, json={}).status_code == 404
+    assert remote.get("/api/push/status", auth=auth).json()["quiet_hours_supported"]
+    assert remote.post("/api/push/test", auth=auth, json={}).status_code == 409
+    assert remote.post("/api/notifications/read", auth=second).status_code == 404
+    assert remote.post(path, auth=auth, json=approval).status_code == 404
+    assert web.lan.post(path, auth=auth, json=approval).status_code == 401
+    for client in (web.lan, remote):
+        assert client.get("/api/auth", auth=auth).json()["phone_management"]
+        assert client.get("/api/settings", auth=auth).json()["installation_admin"]
+        assert client.get("/api/settings/house", auth=auth).json()["editable"]
+        assert client.get("/api/settings/diagnostics", auth=auth).status_code == 200
+        assert client.get("/api/audit", auth=auth).status_code == 200
+        assert client.post("/api/settings", auth=auth,
+                           json={"strategy.nightly_full": True}).status_code == 200
+        assert client.post("/api/settings", auth=auth,
+                           json={"web.auth_token": "private"}).status_code == 403
+        assert client.post("/api/settings", auth=auth, json={"ev.circuit_a": 16}).status_code == 422
+        assert client.post("/api/settings/plugs/command", json={}, auth=auth).status_code == 422
+        assert client.post("/api/override", json={"intent": None}, auth=auth).status_code == 200
+        assert client.post("/api/override", json={"intent": "export_for_profit"},
+                           auth=auth).status_code == 403
+        assert client.post("/api/settings/tibber-vehicle", json={"action": "status"},
+                           auth=auth).status_code == 409  # reached mock installation
+    for private in ("/api/auth/tokens", "/api/remote/devices", "/api/users", "/api/backups"):
+        assert remote.get(private, auth=auth).status_code == 404
+    assert remote.post("/api/system/restart", auth=auth).status_code == 404
+    limits = {"ev.circuit_a": 16, "_expected_limits": {
+        "ev.circuit_a": None, "control.grid_fuse": None, "control.grid_limit_w": None}}
+    assert remote.post("/api/settings", auth=auth, json=limits).status_code == 200
+    assert web.lan.post("/api/settings", auth=auth, json=limits).status_code == 409
+    assert remote.post("/api/settings", auth=auth, content=b"x"*65537).status_code == 413
+    assert web.lan.post(path, headers=web.session, json={"enabled": False}).status_code == 200
+    assert remote.get("/api/settings", auth=auth).status_code == 404
+    assert web.lan.post("/api/settings", auth=auth,
+                        json={"strategy.nightly_full": False}).status_code == 403
+    assert remote.get("/api/plan-preferences", auth=auth).json()["editable"]
+
+
+def test_phone_management_rechecks_signature_and_owner_on_every_request(web, tmp_path):
+    import sqlite3
+
+    phone, auth = claim(web)
+    web.app.state.remote_enabled = True
+    remote = TestClient(web.app.state.remote_app)
+    path = f"/api/remote/devices/{phone['device_id']}/management"
+    approval = {"enabled": True, "confirm": phone["device_id"]}
+    assert web.lan.post(path, headers=web.session, json=approval).is_success
+
+    # Approve the independent, narrower control permission as well.
+    assert web.lan.post(path.replace("management", "control"), headers=web.session,
+                        json={"enabled": True}).is_success
+    change = {"strategy.nightly_full": True}
+    sent = remote.post("/api/settings", auth=auth, json=change)
+    assert sent.is_success
+    replay = {k: sent.request.headers[k] for k in ("Authorization", "X-EMS-Signature")}
+    assert web.lan.post("/api/settings", headers=replay, json=change).status_code == 401
+
+    class ChangedSettings(httpx.Auth):
+        def auth_flow(self, request):
+            source = remote.build_request("POST", str(request.url),
+                                          json={"strategy.nightly_full": False})
+            for signed in auth.auth_flow(source):
+                for key in ("Authorization", "X-EMS-Signature"):
+                    request.headers[key] = signed.headers[key]
+            yield request
+
+    for client in (web.lan, remote):
+        assert client.post("/api/settings", auth=ChangedSettings(),
+                           json={"strategy.nightly_full": True}).status_code == 401
+    with sqlite3.connect(tmp_path / "ems.sqlite") as db:
+        db.execute("UPDATE users SET role='user' WHERE username='admin'")
+    assert not remote.get("/api/auth", auth=auth).json()["phone_management"]
+    assert remote.get("/api/settings", auth=auth).status_code == 404
+    assert remote.post("/api/override", auth=auth, json={"intent": None}).status_code == 403
+
+    with sqlite3.connect(tmp_path / "ems.sqlite") as db:
+        db.execute("UPDATE users SET role='admin' WHERE username='admin'")
+    assert not remote.get("/api/auth", auth=auth).json()["phone_management"]
+    assert web.lan.post(path, headers=web.session, json=approval).is_success
+    with sqlite3.connect(tmp_path / "ems.sqlite") as db:
+        db.execute("UPDATE users SET disabled=1 WHERE username='admin'")
+    assert remote.get("/api/settings", auth=auth).status_code == 401
+    with sqlite3.connect(tmp_path / "ems.sqlite") as db:
+        db.execute("UPDATE users SET disabled=0 WHERE username='admin'")
+    assert not remote.get("/api/auth", auth=auth).json()["phone_management"]
+
+
+def test_confirmed_phone_still_needs_battery_readiness(web, monkeypatch):
+    from ems.control import go_live
+
+    phone, auth = claim(web)
+    web.app.state.remote_enabled = True
+    remote = TestClient(web.app.state.remote_app)
+    path = f"/api/remote/devices/{phone['device_id']}/management"
+    approval = {"enabled": True, "confirm": phone["device_id"]}
+    assert web.lan.post(path, headers=web.session, json=approval).is_success
+    change = {"control.dry_run": False}
+    for client in (web.lan, remote):
+        for extra in ({}, {"_confirm_control": False}, {"_confirm_control": 1}):
+            response = client.post("/api/settings", auth=auth, json=change | extra)
+            assert response.status_code == 409
+            assert response.json()["detail"] == "confirm_battery_control"
+        confirmed = dict(change, _confirm_control=True)
+        response = client.post("/api/settings", auth=auth, json=confirmed)
+        assert response.status_code == 409
+        assert response.json()["detail"] == "go_live_not_ready"
+    monkeypatch.setattr(go_live, "evaluate", lambda inp: go_live.GoLiveReadiness(ready=True))
+    assert remote.post("/api/settings", auth=auth, json=confirmed).is_success
+
+
+def test_managed_phones_still_need_plug_permission_and_off_confirmation(web, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from ems.web.routes.plugs import Plugs
+
+    phone, auth = claim(web)
+    _, ordinary = claim(web)
+    web.app.state.remote_enabled = True
+    remote = TestClient(web.app.state.remote_app)
+    path = f"/api/remote/devices/{phone['device_id']}/management"
+    approval = {"enabled": True, "confirm": phone["device_id"]}
+    assert web.lan.post(path, headers=web.session, json=approval).is_success
+
+    target = dict(id="fixture", blocked=False, name="Lamp", platform="shelly",
+                  source="fixture", switching=False)
+    adapter = AsyncMock()
+    details = SimpleNamespace(actions=["turn_off"])
+
+    def simulated_plug(self):
+        self.store = SimpleNamespace(targets=lambda: [target])
+        self.latest = {target["id"]: (SimpleNamespace(details=details), None)}
+        self.adapters = {"shelly": adapter}
+        return True
+
+    monkeypatch.setattr(Plugs, "enabled", property(simulated_plug))
+    monkeypatch.setattr(Plugs, "secrets", AsyncMock(return_value={}))
+    monkeypatch.setattr(Plugs, "sample", AsyncMock())
+    command = "/api/settings/plugs/command"
+    payload = {"id": target["id"], "action": "turn_off"}
+    assert remote.post(command, auth=ordinary, json=payload).status_code == 404
+    assert remote.post(command, auth=auth, json=payload).json()["detail"] == "switching_off"
+    target["switching"] = True
+    for client in (web.lan, remote):
+        assert client.post(command, auth=auth, json=payload).json()["detail"] == "confirm_required"
+    adapter.run.assert_not_awaited()
+    assert remote.post(command, auth=auth, json=dict(payload, confirm=True)).is_success
+    adapter.run.assert_awaited_once_with(target["source"], None, "turn_off")

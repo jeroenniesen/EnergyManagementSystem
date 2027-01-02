@@ -302,7 +302,7 @@ private struct DeviceDetail: View {
                                        "The plug refused access. Link it again.")
         case "locked": goalText("De stekker is vergrendeld op aan.", "The plug is locked on.")
         case "switching_off": goalText("Schakelen staat uit voor deze stekker.", "Switching is off for this plug.")
-        case "local_admin_required": goalText("Dit kan alleen thuis als beheerder.", "Only at home as an administrator.")
+        case "local_admin_required": goalText("Meld je thuis aan als beheerder of geef deze iPhone volledig beheer.", "Sign in at home as an administrator or allow full management on this iPhone.")
         default: goalText("Niet gelukt. Probeer opnieuw.", "That did not work. Try again.")
         }
     }

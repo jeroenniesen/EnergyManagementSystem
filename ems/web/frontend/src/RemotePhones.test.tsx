@@ -148,3 +148,16 @@ describe("remote battery control switch", () => {
     expect(html).not.toContain("remote-phone-control");
   });
 });
+
+test("full management needs an eligible phone in the admin list", () => {
+  const render = (phone: PairedPhone, scope: "mine" | "all" = "all") =>
+    renderToStaticMarkup(<RemotePhonesView {...model({
+      scope, phones: [phone], onControl: () => {}, onManagement: () => {},
+    })} />);
+  const eligible = { ...PHONE, control: true, management: false };
+  expect(render(eligible)).toContain("phone-management-d_abc");
+  expect(render(eligible, "mine")).not.toContain("phone-management-");
+  expect(render({ ...eligible, expired: true })).not.toContain("phone-management-");
+  expect(render({ ...eligible, management: true })).not.toContain("remote-phone-control-");
+  expect(render(PHONE)).not.toContain("phone-management-");
+});

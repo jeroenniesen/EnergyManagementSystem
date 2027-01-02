@@ -141,7 +141,8 @@ test.describe("pairing a phone", () => {
       pins: { primary: "pin1", backup: "pin2" },
       pin_ok: true,
     };
-    let devices: unknown[] = [];
+    let devices: Array<{id: string, management: boolean, [key: string]: unknown}> = [];
+    const approvals: unknown[] = [];
     let removed = "";
     await page.route("**/api/remote**", async (route) => {
       const req = route.request();
@@ -150,9 +151,14 @@ test.describe("pairing a phone", () => {
         const expires = new Date(Date.now() + 10 * 60_000).toISOString();
         await route.fulfill({ json: { code: "ABCDEFGHJKMNPQRSTUVWXYZ234", expires_at: expires,
           remote_url: status.url, pins: status.pins } });
-        devices = [{ id: "d_abc", name: "iPhone", username: "e2e-admin",
+        devices = [{ id: "d_abc", management: false, control: true, name: "iPhone", username: "e2e-admin",
           created_at: new Date().toISOString(), last_used_at: null,
           expires_at: "2027-03-10T18:00:00+00:00", expired: false }];
+      } else if (path === "/api/remote/devices/d_abc/management" && req.method() === "POST") {
+        const grant = req.postDataJSON();
+        approvals.push(grant);
+        devices[0].management = grant.enabled;
+        await route.fulfill({ json: { device_id: "d_abc", management: grant.enabled } });
       } else if (path === "/api/remote/devices") {
         await route.fulfill({ json: { devices } });
       } else if (path.startsWith("/api/remote/devices/") && req.method() === "DELETE") {
@@ -171,6 +177,22 @@ test.describe("pairing a phone", () => {
     await expect(page.getByTestId("remote-phone-d_abc")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("remote-pair-qr")).toHaveCount(0); // the code is spent
     await expect(page.getByText("iPhone is gekoppeld.")).toBeVisible();
+    const manage = page.getByTestId("phone-management-d_abc");
+    const battery = page.getByTestId("remote-phone-control-d_abc");
+    await expect(battery).toBeChecked();
+    await manage.click();
+    const confirm = page.getByRole("group", { name: /Volledig beheer toestaan op iPhone/ });
+    await expect(confirm).toContainText("e2e-admin");
+    await confirm.getByRole("button", { name: "Annuleren" }).click();
+    await expect(manage).not.toBeChecked();
+    expect(approvals).toEqual([]);
+    await manage.click();
+    await confirm.getByRole("button", { name: "Beheer toestaan" }).click();
+    await expect(manage).toBeChecked();
+    await expect(battery).toHaveCount(0);
+    await manage.click();
+    await expect(battery).toBeChecked();
+    expect(approvals).toEqual([{ enabled: true, confirm: "d_abc" }, { enabled: false }]);
     await page.getByRole("button", { name: "iPhone verwijderen" }).click();
     await expect(page.getByTestId("remote-phone-d_abc")).toHaveCount(0);
     expect(removed).toBe("d_abc");

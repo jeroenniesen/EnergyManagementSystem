@@ -55,6 +55,21 @@ public struct APIClient: Sendable {
 
     public var usesDeviceAuthentication: Bool { deviceAuthentication != nil }
     public var isAway: Bool { remoteFailures != nil }
+    // A display hint for this signed client only. The server verifies each request.
+    public private(set) var phoneManagement = false
+    public var restrictedPhone: Bool { usesDeviceAuthentication && !phoneManagement }
+    public var restrictedAway: Bool { isAway && !phoneManagement }
+
+    func refreshingPhoneAccess() async -> APIClient {
+        guard usesDeviceAuthentication else { return self }
+        var result = self
+        // A temporary network error is not a permission change. The server still
+        // checks every operation, and a successful response supersedes this hint.
+        guard let status = try? await fetchAuthStatus() else { return self }
+        result.phoneManagement = status.authenticated && status.user?.role == "admin"
+            && status.phoneManagement == true
+        return result
+    }
 
     public init(baseURL: URL, token: String? = nil, transport: HTTPTransport = URLSessionTransport()) {
         self.baseURL = baseURL
@@ -215,7 +230,7 @@ public struct APIClient: Sendable {
     }
 
     public func fetchTrialArchive() async throws -> Data {
-        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !restrictedAway else { throw RemoteAccessFailure.notAvailableAway }
         let request = URLRequest(url: url("api/car/trial-export"), cachePolicy: .reloadIgnoringLocalCacheData)
         let data = try await send(request, expectedStatus: 200)
         guard data.starts(with: [0x50, 0x4b, 0x03, 0x04]) else { throw APIClientError.invalidResponse }
@@ -440,7 +455,7 @@ public struct APIClient: Sendable {
     }
 
     public func updatePlug(_ draft: PlugDraft) async throws -> PlugReply {
-        guard !isAway, !usesDeviceAuthentication else { throw RemoteAccessFailure.homeLoginRequired }
+        guard !restrictedAway, !restrictedPhone else { throw RemoteAccessFailure.homeLoginRequired }
         return try await jsonRequest("api/settings/plugs", method: "POST",
                                      body: JSONEncoder().encode(draft))
     }
@@ -450,7 +465,7 @@ public struct APIClient: Sendable {
     }
 
     public func runPlug(_ command: PlugCommand) async throws {
-        guard !isAway, !usesDeviceAuthentication else { throw RemoteAccessFailure.homeLoginRequired }
+        guard !restrictedAway, !restrictedPhone else { throw RemoteAccessFailure.homeLoginRequired }
         struct Done: Decodable { let ok: Bool }
         let _: Done = try await jsonRequest("api/settings/plugs/command", method: "POST",
                                             body: JSONEncoder().encode(command))
@@ -458,10 +473,10 @@ public struct APIClient: Sendable {
 
     public func houseLayout(_ action: HouseAction? = nil, current: HouseSnapshot? = nil,
                             layout: HouseLayout? = nil) async throws -> HouseSnapshot {
-        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !restrictedAway else { throw RemoteAccessFailure.notAvailableAway }
         var request = URLRequest(url: url("api/settings/house"))
         if let action {
-            guard !usesDeviceAuthentication, let current, current.editable, let layout else {
+            guard !restrictedPhone, let current, current.editable, let layout else {
                 throw RemoteAccessFailure.homeLoginRequired
             }
             struct Change: Encodable {
@@ -479,15 +494,15 @@ public struct APIClient: Sendable {
     }
 
     private func localSetup(_ home: HouseSnapshot) throws {
-        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
-        guard !usesDeviceAuthentication, home.editable else { throw RemoteAccessFailure.homeLoginRequired }
+        guard !restrictedAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !restrictedPhone, home.editable else { throw RemoteAccessFailure.homeLoginRequired }
     }
 
     public func tibberVehicle(_ action: String, revision: String? = nil, flow: String? = nil,
                               clientID: String? = nil, callback: String? = nil,
                               choice: String? = nil, via: String? = nil) async throws -> TibberVehicleStatus {
-        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
-        guard !usesDeviceAuthentication else { throw RemoteAccessFailure.homeLoginRequired }
+        guard !restrictedAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !restrictedPhone else { throw RemoteAccessFailure.homeLoginRequired }
         let fields = ["action": action, "revision": revision, "flow": flow, "client_id": clientID,
                       "callback": callback, "choice": choice, "via": via].compactMapValues { $0 }
         return try await jsonRequest("api/settings/tibber-vehicle", method: "POST",
@@ -555,8 +570,8 @@ public struct APIClient: Sendable {
                              ip: String = "", token: String = "", observe: Bool = false,
                              inspect: Bool = false, review: ChargerReview? = nil,
                              balance: Bool = false, sameMeter: Bool = false) async throws -> ChargerReview? {
-        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
-        guard !usesDeviceAuthentication, home.editable, home.peblar?.source == "local",
+        guard !restrictedAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !restrictedPhone, home.editable, home.peblar?.source == "local",
               let revision = home.peblar?.revision else { throw RemoteAccessFailure.homeLoginRequired }
         struct Change: Encodable {
             let action: String
@@ -613,9 +628,9 @@ public struct APIClient: Sendable {
     }
 
     public func fetchInstallation() async throws -> InstallationSettings {
-        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !restrictedAway else { throw RemoteAccessFailure.notAvailableAway }
         let access: InstallationSettings.Access
-        if usesDeviceAuthentication {
+        if restrictedPhone {
             // A paired device has VIEW on the LAN, even when its owner is an admin.
             // The signed settings GET authenticates it. /api/auth reports the owner's role.
             access = .readOnly
@@ -641,12 +656,12 @@ public struct APIClient: Sendable {
                                     access: access == .admin && response.installation_admin == false
                                         ? (response.installation_operate == true ? .operate : .readOnly) : access,
                                     disabledExports: disabled ?? [],
-                                    editablePlanKeys: usesDeviceAuthentication ? (response.editable ?? []) : [],
+                                    editablePlanKeys: restrictedPhone ? (response.editable ?? []) : [],
                                     configuredLimits: response.configured_limits)
     }
 
     public func fetchInstallationDiagnostics() async throws -> InstallationDiagnostics {
-        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        guard !restrictedAway else { throw RemoteAccessFailure.notAvailableAway }
         do {
             return try await get("api/settings/diagnostics", as: InstallationDiagnostics.self)
         } catch APIClientError.httpStatus(404) {
@@ -657,7 +672,7 @@ public struct APIClient: Sendable {
 
     public func saveInstallation(_ settings: InstallationSettings, page: InstallationPage,
                                  winter: Bool, confirmedControl: Bool = false) async throws -> [String: JSONValue] {
-        if usesDeviceAuthentication {
+        if restrictedPhone {
             guard let changes = settings.changes(for: page, winter: winter), !changes.isEmpty,
                   Set(changes.keys).isSubset(of: settings.editablePlanKeys) else {
                 throw RemoteAccessFailure.homeLoginRequired
@@ -671,12 +686,16 @@ public struct APIClient: Sendable {
             guard saved.values == changes else { throw APIClientError.invalidResponse }
             return saved.values
         }
-        guard !isAway else { throw RemoteAccessFailure.homeLoginRequired }
+        guard !restrictedAway else { throw RemoteAccessFailure.homeLoginRequired }
         guard page != .battery || !settings.controlChanged || confirmedControl,
               let changes = settings.changes(for: page, winter: winter), !changes.isEmpty else {
             throw APIClientError.invalidResponse
         }
-        let data = try await sendSettings(changes, baseline: settings.limitBaseline(for: page))
+        var payload = changes
+        if phoneManagement && page == .battery && settings.controlChanged && confirmedControl {
+            payload["_confirm_control"] = .bool(true)
+        }
+        let data = try await sendSettings(payload, baseline: settings.limitBaseline(for: page))
         let values = try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
         guard changes.allSatisfy({ values[$0.key] == $0.value }) else { throw APIClientError.invalidResponse }
         // A fuse preset also changes the server's watt limit.
@@ -698,6 +717,12 @@ public struct APIClient: Sendable {
         var request = URLRequest(url: baseURL.appending(path: "api/settings"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if phoneManagement, let baseline {
+            var signed = changes
+            signed["_expected_limits"] = .object(baseline)
+            request.httpBody = try JSONEncoder().encode(signed)
+            return try await send(request)
+        }
         if let baseline {
             let header = String(decoding: try JSONEncoder().encode(baseline), as: UTF8.self)
             request.setValue(header, forHTTPHeaderField: "X-EMS-Expected-Limits")
@@ -772,9 +797,9 @@ public struct APIClient: Sendable {
         _ = try await send(request, expectedStatus: 204)
     }
 
-    /// #502: ask the Mini for one encrypted test push to this phone through the relay (home only).
+    /// #502: ask the Mini for one encrypted test push to this phone through the relay.
     func testRelayPush() async throws {
-        guard usesDeviceAuthentication, !isAway else {
+        guard usesDeviceAuthentication, !restrictedAway else {
             throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.pairAgainAtHome
         }
         var request = URLRequest(url: url(Self.relayPushTestPath), timeoutInterval: 30)
@@ -783,7 +808,7 @@ public struct APIClient: Sendable {
     }
 
     func unregisterRelayPush() async throws {
-        guard usesDeviceAuthentication, !isAway else {
+        guard usesDeviceAuthentication, !restrictedAway else {
             throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.pairAgainAtHome
         }
         var request = URLRequest(url: url(Self.relayPushPath), timeoutInterval: 5)
@@ -816,6 +841,12 @@ public struct APIClient: Sendable {
         try await jsonRequest(path, method: method, body: body)
     }
 
+    private static let managementPosts = [
+        "api/settings", "api/settings/house", "api/settings/house/peblar",
+        "api/settings/tibber-vehicle", "api/settings/plugs", "api/settings/plugs/command",
+        "api/notifications/read", "api/car/soc", "api/chat", relayPushPath,
+        "api/push/devices", "api/push/test"
+    ]
     static let remoteControlPaths: Set<String> = ["api/override", "api/override/must-charge"]
 
     private func jsonRequest<T: Decodable>(
@@ -846,13 +877,18 @@ public struct APIClient: Sendable {
             let isLANRelayRegistration = !isAway && request.httpMethod == "POST"
                 && request.url == url(Self.relayPushPath)
             // Away from home the signature covers the body of the battery control routes.
-            let isRemoteControl = isAway && request.httpMethod == "POST"
+            let isRemoteControl = (isAway || phoneManagement) && request.httpMethod == "POST"
                 && Self.remoteControlPaths.contains { request.url == url($0) }
             let isPreference = request.httpMethod == "POST"
                 && (request.url == url(Self.preferencesPath) || request.url == url(Self.optionsPath)
                     || request.url == url(Self.reminderPath))
+            let managementWrite = phoneManagement && (
+                (request.httpMethod == "POST" && Self.managementPosts.contains { request.url == url($0) })
+                || (request.httpMethod == "PUT" && request.url == url("api/car/next-trip"))
+                || (request.httpMethod == "DELETE" && request.url == url("api/push/devices"))
+            )
             guard request.httpBodyStream == nil,
-                  request.httpBody?.isEmpty != false || isLANRelayRegistration || isRemoteControl || isPreference else {
+                  request.httpBody?.isEmpty != false || isLANRelayRegistration || isRemoteControl || isPreference || managementWrite else {
                 throw isAway ? RemoteAccessFailure.notAvailableAway : RemoteAccessFailure.homeLoginRequired
             }
             do {

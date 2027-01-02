@@ -343,7 +343,7 @@ struct SettingsView: View {
                         personalRows
                     }
                     if current == .away {
-                        if !isDemo, let lanClient = dashboardStore.lanClient {
+                        if !isDemo, let lanClient = dashboardStore.managementClient {
                             VacationSection(client: lanClient, draft: vacation)
                         } else {
                             Text(goalText("Meld je thuis aan bij EMS om je vakantie in te stellen.",
@@ -399,10 +399,10 @@ struct SettingsView: View {
         List {
             serverRows
             remoteRows
-            if !isDemo, let lanClient = dashboardStore.lanClient {
+            if !isDemo, let lanClient = dashboardStore.managementClient {
                 VacationSection(client: lanClient, draft: vacation)
             }
-            PushSettingsSection(hasLANLogin: !isDemo && dashboardStore.lanClient != nil,
+            PushSettingsSection(hasPushClient: !isDemo && dashboardStore.managementClient != nil,
                                     isPaired: !isDemo && dashboardStore.isRemotelyPaired)
                 .listRowBackground(themeColor(theme.panel))
 
@@ -443,6 +443,16 @@ struct SettingsView: View {
                     Text(dashboardStore.isRemotelyPaired ? LocalizedStringKey("Paired") : "Unpaired")
                 } label: {
                     Label("Pairing", systemImage: "link")
+                }
+                if dashboardStore.isRemotelyPaired, !isDemo {
+                    if dashboardStore.client?.phoneManagement == true {
+                        Label(goalText("Volledig beheer thuis en onderweg", "Full management at home and away"),
+                              systemImage: "checkmark.shield")
+                    } else {
+                        Text(goalText("Beheer per iPhone regel je in de webinterface onder Instellingen → Toegang op afstand → Telefoons.",
+                                      "Manage each iPhone in the web interface under Settings → Remote access → Phones."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 if dashboardStore.isChangingRemotePairing {
                     ProgressView("Updating remote access…")

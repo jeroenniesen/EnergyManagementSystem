@@ -27,16 +27,14 @@ export type PairedPhone = {
   expired: boolean;
   /** Admin allowed battery control from this phone away from home (servers before it: absent). */
   control?: boolean;
+  management?: boolean;
 };
 
 const T = localized({
   nl: {
     title: "Telefoons",
     titleMine: "Je telefoon, ook onderweg",
-    intro:
-      "Koppel de EMS-app op je iPhone. Daarna werkt de app thuis en onderweg. Op afstand kan de "
-      + "app kijken. De batterij bedienen op afstand kan alleen als de beheerder dat voor je "
-      + "telefoon aanzet.",
+    intro: "Koppel je iPhone om EMS thuis en onderweg te gebruiken. De beheerder geeft per telefoon toestemming voor bediening.",
     introAll:
       "Alle gekoppelde telefoons van alle gebruikers. Met de knop koppel je een telefoon aan jouw "
       + "eigen account; anderen koppelen hun telefoon via hun eigen Profiel.",
@@ -62,6 +60,14 @@ const T = localized({
       + "EMS via het netwerkadres van de Mini (bijvoorbeeld http://192.168.1.20:8080) en koppel "
       + "dan.",
     paired: (name: string) => `${name} is gekoppeld.`,
+    manage: "Volledig beheer in de app",
+    hint: "Thuis en onderweg instellingen wijzigen, apparaten koppelen, de batterij bedienen en stekkers schakelen.",
+    confirm: (phone: string) => `Volledig beheer toestaan op ${phone}?`,
+    retained: "Als je volledig beheer uitschakelt, blijft de aparte toestemming voor batterijbediening aan.",
+    linked: "Gekoppeld op",
+    arm: "Deze telefoon mag ook na bevestiging de actieve aansturing van de thuisaccu inschakelen.",
+    allow: "Beheer toestaan",
+    cancel: "Annuleren",
     control: "Mag de batterij op afstand bedienen",
     controlHint:
       "Beheerders kunnen op deze telefoon ook Elke nacht vol, de nachtreserve en het laadadvies aanpassen.",
@@ -70,10 +76,7 @@ const T = localized({
   en: {
     title: "Phones",
     titleMine: "Your phone, also away from home",
-    intro:
-      "Pair the EMS app on your iPhone. It then works at home and away. Away, the app can view. "
-      + "Controlling the battery away from home only works when the admin allows it for your "
-      + "phone.",
+    intro: "Pair your iPhone to use EMS at home and away. An administrator grants control separately for each phone.",
     introAll:
       "Every paired phone of every user. The button pairs a phone to your own account; others pair "
       + "their phone from their own Profile.",
@@ -98,6 +101,14 @@ const T = localized({
       "You opened this page via localhost, so your phone can't find the Mini. Open EMS via the "
       + "Mini's network address (for example http://192.168.1.20:8080) and pair from there.",
     paired: (name: string) => `${name} is paired.`,
+    manage: "Full management in the app",
+    hint: "Change settings, connect devices, control the battery and switch plugs at home and away.",
+    confirm: (phone: string) => `Allow full management on ${phone}?`,
+    retained: "Turning off full management keeps the separate battery control permission enabled.",
+    linked: "Paired on",
+    arm: "This phone can also enable active home battery control after confirmation.",
+    allow: "Allow management",
+    cancel: "Cancel",
     control: "May control the battery away from home",
     controlHint: "Admins can also change Full every night, night reserve and charging advice on this phone.",
     controlLabel: (name: string) => `${name} may control the battery away from home`,
@@ -159,10 +170,12 @@ export type RemotePhonesModel = {
   onDone: () => void;
   onRemove: (id: string) => void;
   /** Admin list only: allow or stop battery control from a phone away from home. */
+  onManagement?: (id: string, enabled: boolean) => void;
   onControl?: (id: string, enabled: boolean) => void;
 };
 
 export function RemotePhonesView(m: RemotePhonesModel) {
+  const [confirm, setConfirm] = useState<string | null>(null);
   return (
     <section className="remote-phones" aria-labelledby="remote-phones-title"
       data-testid="remote-phones">
@@ -211,7 +224,37 @@ export function RemotePhonesView(m: RemotePhonesModel) {
                   {p.last_used_at ? T.lastUsed(fmtDate(p.last_used_at)) : T.neverUsed}
                   {p.expired && <> · <span className="badge badge-danger">{T.expiredBadge}</span></>}
                 </div>
-                {m.scope === "all" && m.onControl && p.control !== undefined && (
+                {m.scope === "all" && m.onManagement && p.management !== undefined && !p.expired && (
+                  <div className="remote-detail">
+                    <label>
+                      <input type="checkbox" checked={p.management} disabled={m.busy}
+                        aria-label={`${T.manage} · ${p.name}`}
+                        data-testid={`phone-management-${p.id}`}
+                        onChange={() => {
+                          setConfirm(p.management ? null : p.id);
+                          if (p.management) m.onManagement?.(p.id, false);
+                        }} />{" "}
+                      {T.manage}
+                    </label>
+                    <small style={{ display: "block" }}>{T.hint}</small>
+                    {p.management && p.control && <small style={{ display: "block" }}>{T.retained}</small>}
+                    {confirm === p.id && !p.management && (
+                      <div role="group" aria-label={T.confirm(p.name)}>
+                        <p role="status">{T.confirm(p.name)} · {p.username}</p>
+                        <p>{T.linked} {fmtDate(p.created_at)} · {p.id.slice(-6)}</p>
+                        <p>{T.arm}</p>
+                        <button type="button" disabled={m.busy} onClick={() => {
+                          setConfirm(null);
+                          m.onManagement?.(p.id, true);
+                        }}>{T.allow}</button>
+                        <button type="button" className="btn-ghost" onClick={() => setConfirm(null)}>
+                          {T.cancel}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {m.scope === "all" && m.onControl && !p.management && p.control !== undefined && (
                   <label className="remote-detail" title={T.controlHint}>
                     <input type="checkbox" checked={p.control} disabled={m.busy}
                       aria-label={T.controlLabel(p.name)}
@@ -351,13 +394,13 @@ export function RemotePhones({ scope = "all", onAvailable }: {
     }
   }
 
-  async function setControl(id: string, enabled: boolean) {
+  async function setControl(id: string, enabled: boolean, management = false) {
     setBusy(true);
     setError(null);
     try {
-      const r = await apiFetch(`/api/remote/devices/${encodeURIComponent(id)}/control`,
+      const r = await apiFetch(`/api/remote/devices/${encodeURIComponent(id)}/${management ? "management" : "control"}`,
         { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled }) });
+          body: JSON.stringify(management && enabled ? { enabled, confirm: id } : { enabled }) });
       if (!r.ok) throw new Error(String(r.status));
     } catch {
       if (alive.current) setError(T.failed);
@@ -387,6 +430,7 @@ export function RemotePhones({ scope = "all", onAvailable }: {
         void loadPhones();
       }}
       onRemove={(id) => void remove(id)}
+      onManagement={scope === "all" ? (id, enabled) => void setControl(id, enabled, true) : undefined}
       onControl={scope === "all" ? (id, enabled) => void setControl(id, enabled) : undefined}
     />
   );

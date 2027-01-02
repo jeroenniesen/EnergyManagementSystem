@@ -16,6 +16,33 @@ the ADR [`2026-12-08-ems-relay`](adr/2026-12-08-ems-relay.md) ("Pinning", "Pairi
 3. From then on the app reaches the Mini **at home directly** and **away through the relay**, and
    switches by itself. Away, it trusts only the Mini's pinned TLS keys.
 
+### Full management in the iPhone app
+
+1. Pair the phone to its administrator account on the home network. An existing pairing works.
+2. Sign in with an administrator password in the local web interface. Open **Settings →
+   Remote access → Phones**, check the phone name and account, turn on **Full management
+   in the app** and confirm. Do this separately for every administrator phone.
+3. Refresh the dashboard on the iPhone or Duo. The same native screens are available at
+   home and through the relay. These include installation limits, home layout, device pairing,
+   plug controls, battery settings, trips, export, chat and notifications. Normal confirmation,
+   device permission, revision and battery readiness checks still apply. Physical steps such
+   as pressing the button on a HomeWizard socket still require someone at home.
+4. Turn off the same permission to block subsequent management requests. A previously enabled
+   battery permission remains independent. Removing the phone invalidates its pairing.
+   Disabling the owner or removing their administrator role revokes both permissions.
+   A separate local password login has its own rights. After pairing again, approve the new phone.
+
+The app offers reserve hold, must-charge and return to automatic on both routes.
+The web-only raw override intents stay unavailable to phones.
+Changing battery control requires a separate confirmation in the app. Signed requests
+carry `_confirm_control: true` in the same body as the change. The host lock, readiness
+checks and restart requirements remain in effect. Approving a phone does not start control.
+
+The server checks the current administrator role, device, signature, nonce and expiry for
+each request. Settings writes cover the keys used by the app. Electrical limits include the
+original values in the signed JSON field `_expected_limits`. A stale change returns 409.
+No updates are needed to the relay service. Update both EMS and the iPhone app.
+
 ## 1. The pairing link (QR code)
 
 ```
@@ -102,10 +129,10 @@ EMS refuses with `401` and `{"detail": <code>}`:
 | `device_expired` | 90 days since pairing or the last renewal, or 14 days unused | Pair again at home |
 | `bad_signature` | Signature, nonce or timestamp wrong. Also carries `"server_time": <unix seconds>` | If `abs(server_time − now) > 300`: "your phone's clock is off". Else pair again |
 
-Timestamps more than 300 s off are refused; each nonce works once. Device requests carry no body,
-with one exception: the push registration (`POST /api/remote/devices/self/push`,
-[`relay-push.md`](relay-push.md) §2, at most 2 KiB), whose body hash is part of the signed message.
-A body on any other device request is refused as `bad_signature`.
+Timestamps more than 300 s off are refused. Each nonce works once. The signature covers
+the complete body, with a 2 KiB limit for battery actions, preferences and relay push.
+Approved native management requests with bodies are explicitly listed in `PHONE_BODY_ROUTES`
+and limited to 64 KiB. Bodyless requests, including the relay test push, stay bodyless.
 
 ## 4. Renew and unpair (LAN only, signed)
 
@@ -124,7 +151,7 @@ A body on any other device request is refused as `bad_signature`.
 - **At home** it uses `{lan}` (with the existing LAN login if there is one, otherwise the signed
   device token). **Away** it uses `{remote_url}` with the signed device token.
 - The UI shows which one is in use: "Thuis" / "Onderweg" ("Home" / "Away").
-- Away, the dashboard and plan preferences are readable (VIEW). Unlisted paths return `404`. The app
+- By default away, the dashboard and plan preferences are readable (VIEW). Unlisted paths return `404`. The app
   shows "not available away from home" instead of an error.
 - **Battery control away** (homeowner review gap 2). An admin can allow it per phone:
   `POST /api/remote/devices/{id}/control {"enabled": true}` (admin password session, audited).
@@ -145,7 +172,7 @@ A body on any other device request is refused as `bad_signature`.
   `battery.night_reserve_kwh` and `ev.advice_enabled`. Existing control grants on
   administrator phones include these persistent preferences. Revoking the grant
   stops subsequent writes. The signed GET returns these preferences and which
-  ones the caller may change. The full settings endpoint stays local. No device
+  ones the caller may change. This grant alone does not open the full settings endpoint. No device
   may use this route to change control status, hardware limits or credentials.
 
   The signature covers the JSON body (at most 2 KiB), as it does for the push registration.
@@ -156,6 +183,14 @@ A body on any other device request is refused as `bad_signature`.
   phone cannot get the switch (`409 reader_cannot_control`). The limit is 6 commands per phone
   per hour and 12 per day. Audit rows carry `via: remote` and the phone name. Remote
   `GET /api/override/must-charge` only reads; it never settles an expired override.
+
+- **Full management** uses a separate audited local session request
+  `POST /api/remote/devices/{id}/management` with `{"enabled":true,"confirm":"<id>"}`
+  or `{"enabled":false}`. Existing phones start without this permission. The signed
+  `GET /api/auth` returns `phone_management` for the current device. Permissions apply
+  only to exact operations in `PHONE_ROUTES` and the bounded battery actions. The app
+  cannot approve itself, create sessions or tokens, manage users, change relay enrolment,
+  administer backups or restart EMS.
 
 ## 6. Pinning (away)
 

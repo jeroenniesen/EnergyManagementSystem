@@ -208,7 +208,8 @@ def test_a_day_is_not_stored_before_its_last_reading(home):
         for period in ("day", "month"):
             asked = client.get(f"/api/finance?period={period}&date={day}").json()["days"]
             assert next(d for d in asked if d["day"] == day)["provisional"] is True
-        assert asyncio.run(rows()) == []
-        asyncio.run(last_reading(True))
+        # Share the running app's event loop and its HistoryStore write lock.
+        assert client.portal.call(rows) == []
+        client.portal.call(last_reading, True)
         client.get(f"/api/finance?period=day&date={day}")
-        assert asyncio.run(rows())[0]["data"]["meter_coverage"] == 1.0
+        assert client.portal.call(rows)[0]["data"]["meter_coverage"] == 1.0
