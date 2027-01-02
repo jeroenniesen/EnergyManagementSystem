@@ -322,9 +322,14 @@ test("a device is set up on its own page and saves at once", async ({ page }) =>
   await page.route("**/api/devices", (r) => r.fulfill({ json: { ...overview, manage: true, devices: [solar, washer] } }));
   await page.route("**/api/plugs?*", (r) => r.fulfill({ json: { editable: true, devices: [], others: [], parents: [],
     kinds: [{ id: "other", nl: "Anders", en: "Other" }, { id: "washer", nl: "Wasmachine", en: "Washer" }] } }));
+  // Keep the switch request pending until the next field has rejected its input.
+  let finishAlert!: () => void;
+  const pendingAlert = new Promise<void>((resolve) => { finishAlert = resolve; });
   for (const url of ["**/api/settings/devices", "**/api/settings/plugs"])
-    await page.route(url, (r) => {
-      sent.push(r.request().postDataJSON());
+    await page.route(url, async (r) => {
+      const change = r.request().postDataJSON();
+      sent.push(change);
+      if (change.action === "alert") await pendingAlert;
       return r.fulfill({ json: { ok: true } });
     });
   await page.goto("/#manage/settings/devices/solar");
@@ -337,9 +342,23 @@ test("a device is set up on its own page and saves at once", async ({ page }) =>
     { id: "solar", action: "label", name: "Dak achter" },
     { id: "solar", action: "alert", alert: "offline", on: true },
   ]);
-  await panel.getByLabel("Vermogen panelen").fill("99");
-  await panel.getByLabel("Vermogen panelen").press("Enter");
+  const power = panel.getByLabel("Vermogen panelen");
+  const original = await power.inputValue();
+  try {
+    await power.fill("99");
+    await power.press("Enter");
+    await expect(panel.getByRole("alert")).toContainText("geldig getal");
+  } finally {
+    finishAlert();
+  }
+  await expect(panel.getByLabel("Bericht als hij wegvalt")).toBeChecked();
   await expect(panel.getByRole("alert")).toContainText("geldig getal");
+  await expect(power).toHaveValue(original);
+  await expect(panel.getByText("Opgeslagen")).toHaveCount(0);
+  await panel.getByLabel("Bericht als hij wegvalt").click();
+  await expect(panel.getByLabel("Bericht als hij wegvalt")).not.toBeChecked();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(panel.getByText("Opgeslagen")).toBeVisible();
   await panel.getByRole("button", { name: "‹ Mijn huis" }).click();
   await page.locator('[data-device="plug-a"]').click();
   await panel.getByLabel("Soort apparaat").selectOption("washer");

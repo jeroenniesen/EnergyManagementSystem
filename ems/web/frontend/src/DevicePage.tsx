@@ -3,7 +3,7 @@ import { openAddDevice } from "./addDeviceFlow";
 import { DeviceIcon, Rows, isOn, partTrouble, say, shown, since, type HomeDevice } from "./AllDevices";
 import { apiFetch } from "./auth";
 import { refusal } from "./deviceProblems";
-import { choices, expectedLimits, headline, typed } from "./devicePage";
+import { choices, expectedLimits, headline, typed } from "./devicePageRules";
 import { CarPicker, parseScheduleClient, type CarModel } from "./ev";
 import { locale, tr } from "./i18n";
 import { nightReserveUiActive } from "./labels";
@@ -105,8 +105,12 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved, no
     remember((old) => ({ ...old, ...part }));
   };
   // One change after the other. Fields stay usable meanwhile, so no tap gets lost.
+  // A local rejection can happen while an earlier save is still in flight.
+  // Only the next edit submitted by the resident may dismiss it.
+  const [validation, setValidation] = useState<string>();
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const inOrder = <T,>(run: () => Promise<T>): Promise<T> => {
+    setValidation(undefined);
     const next = queue.current.then(run);
     queue.current = next.catch(() => undefined);
     return next;
@@ -258,7 +262,10 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved, no
         save={async (text) => {
           const value = empty && !text ? 0 : typed(text, ...bounds(key));
           if (value === undefined) {
-            tell({ bad: true, text: tr("Vul een geldig getal in.", "Enter a valid number.") });
+            setValidation(tr(
+              `${label} is niet gewijzigd. Vul een geldig getal in.`,
+              `${label} was not changed. Enter a valid number.`,
+            ));
             return false;
           }
           return set({ [key]: value });
@@ -575,9 +582,12 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved, no
           </button>}
         </>
       )}
-      <p className={"dp-note" + (note?.bad ? " sp-warn" : "")} role={note?.bad ? "alert" : "status"}>
-        {busy ? tr("Even geduld…", "One moment…") : note?.text}
-      </p>
+      {validation && <p className="dp-note sp-warn" role="alert">{validation}</p>}
+      {(!validation || note?.bad) && (
+        <p className={"dp-note" + (note?.bad ? " sp-warn" : "")} role={note?.bad ? "alert" : "status"}>
+          {busy ? tr("Even geduld…", "One moment…") : note?.text}
+        </p>
+      )}
       {may && settings && (
         <>
           <h4>{tr("Instellen", "Settings")}</h4>

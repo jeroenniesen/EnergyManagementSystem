@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choices, expectedLimits, typed } from "./devicePage";
+import { choices, expectedLimits, typed } from "./devicePageRules";
 
 describe("the page of one device", () => {
   it("keeps a value that is not among the usual ones", () => {
