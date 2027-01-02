@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 
 from ems.domain import RawSample
-from ems.energy_flow import _allocate_slot, build_daily_flows
+from ems.energy_flow import _allocate_slot, build_daily_flows, flows_now
 from ems.load_model import DerivedSample
 from ems.sources.mock import MockSource
 from ems.storage.history import HistoryStore
@@ -224,3 +224,53 @@ def test_endpoint_future_and_bad_date(tmp_path):
         future = c.get("/api/energy-distribution?date=2099-01-01").json()
         assert future["has_data"] is False  # no future data, but not an error
         assert c.get("/api/energy-distribution?date=not-a-date").status_code == 422
+
+
+def test_now_splits_the_newest_sample_in_watts():
+    raw = [_raw(11, grid=0, solar=0, batt=100),
+           _raw(12, grid=500, solar=3000, batt=-700)]
+    f = flows_now(raw, [_der(12, 2800, non_ev=800)], label="2026-06-28")
+    assert (f["unit"], f["home"], f["car"]) == ("W", 800, 2000)
+    assert f["solar_to_home"] == 800 and f["solar_to_car"] == 2000
+    assert f["solar_to_battery"] == 200 and f["grid_to_battery"] == 500
+    # Sources equal sinks, as in the daily split.
+    assert sum(v for k, v in f.items() if "_to_" in k) == 3500
+
+
+def test_now_without_a_usable_sample_has_no_numbers():
+    for raw in ([], [{"ts": DAY.isoformat(), "grid_power_w": None, "solar_power_w": 1,
+                      "battery_power_w": 1}]):
+        f = flows_now(raw, [], label="2026-06-28")
+        assert f["has_data"] is False and "home" not in f
+
+
+def test_endpoint_week_adds_up_its_days_and_says_which_period_it_is(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+    _seed_store(db)
+    with TestClient(_app(db)) as c:
+        day = c.get("/api/energy-distribution?date=2026-06-28").json()
+        week = c.get("/api/energy-distribution?date=2026-06-24&period=week").json()
+        empty = c.get("/api/energy-distribution?period=week&date=2099-01-01").json()
+        now = c.get("/api/energy-distribution?period=now").json()
+        assert c.get("/api/energy-distribution?period=year").status_code == 422
+    assert day["period"] == "day" and day["unit"] == "kWh"
+    assert week["period"] == "week" and week["date"] == "2026-06-22"  # its Monday
+    assert week["home_kwh"] == day["home_kwh"] and week["partial"] is False
+    assert empty["has_data"] is False
+    assert now["period"] == "now" and now["unit"] == "W"
+
+
+def test_now_reads_only_a_recent_sample(tmp_path):
+    db = str(tmp_path / "ems.sqlite")
+    ts = (datetime.now(UTC) - timedelta(minutes=3)).isoformat()
+
+    async def go():
+        store = HistoryStore(db)
+        await store.init()
+        old = (datetime.now(UTC) - timedelta(minutes=30)).isoformat()
+        await store.record(old, RawSample(900, 0, 0, 0.0, 50.0), DerivedSample(900, 900))
+        await store.record(ts, RawSample(300, 0, 200, 0.0, 50.0), DerivedSample(500, 500))
+    asyncio.run(go())
+    with TestClient(_app(db)) as c:
+        now = c.get("/api/energy-distribution?period=now").json()
+    assert now["has_data"] is True and now["at"] >= ts  # never the half-hour-old one

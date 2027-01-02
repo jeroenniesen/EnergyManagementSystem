@@ -1,4 +1,3 @@
-import { SmartPlugs } from "./SmartPlugs";
 import {receiveArt,type Appearance} from "./PersonalArt";
 import "./screenStyles";
 import { batteryPercent } from "./format";
@@ -76,7 +75,7 @@ import {
 import { MoneyCard, useMoneySummary } from "./MoneyCard";
 import { PersonalAdvice, usePersonalAdvice, UsageNote } from "./PersonalAdvice";
 import { PriceNow, usePrices } from "./PriceNow";
-import { UsageToday, useUsageToday } from "./UsageToday";
+import { EnergyDestinations } from "./EnergyDestinations";
 import { TodaysMove, useTodaysMove } from "./TodaysMove";
 import { GoLiveNudge } from "./GoLive";
 import { shouldNudgeGoLive } from "./goLiveModel";
@@ -660,7 +659,6 @@ export function App() {
   const [weekAnswer,setWeekAnswer] = useState<import("./RecentWeek").Day>();
   const prices = usePrices();
   const personal = usePersonalAdvice(prices?.personal_day);
-  const usageToday = useUsageToday();
   const [report, setReport] = useState<Report | null>(null);
   const emptyFreshness = (): TileFreshness => ({ updatedAt: null, stale: true });
   const [tileFreshness, setTileFreshness] = useState({
@@ -1279,6 +1277,70 @@ export function App() {
     </p>
   );
 
+  // The dashboard has three main parts (owner, 2027-01-01): the home with what the battery will do,
+  // then the day with its prices, then where the energy goes. Everything else comes after those.
+  const dayParts = (
+    <>
+      {/* Nu/Waarom and evening-peak sit below the chart, not above it (B-101 / B-87). */}
+      {/* B-97: SoC / Saved live in OutcomeTiles only — PlanStory no longer repeats them. */}
+      <div ref={planRef} tabIndex={-1} className="battery-plan-section" data-testid="battery-plan-section">
+      <div className="plan-heading">
+        <h2>{s.nav.battery}</h2>
+        <button type="button" className="btn-ghost" onClick={() => jumpTo(todayRef.current)}>{s.nav.back}</button>
+      </div>
+      <PriceNow prices={prices} />
+      <PlanStory
+        goal={goal}
+        nightly={dayPlanStale || control.chargeActive || batteryPlan?.current_action === "paused" ? null : batteryPlan?.graph?.nightly}
+        story={story?.window === "next" ? story : null}
+        provenance={batteryPlan?.provenance}
+        recentReview={story?.recent_review?.message ?? null}
+        dataQuality={alertsData?.data_quality}
+        nightReserveConfiguredKwh={
+          nightReserveUiActive(strategy?.active)
+            ? (reserveAdvice?.current_night_reserve_kwh ?? null)
+            : null
+        }
+        nightReserveLearnedKwh={
+          nightReserveUiActive(strategy?.active)
+            ? (reserveAdvice?.night_demand_kwh ?? null)
+            : null
+        }
+        buyPool={
+          decision?.buy_pool
+          ?? batteryPlan?.reason?.buy_pool
+          ?? null
+        }
+        solarBasis={decision?.solar_basis ?? null}
+      />
+      {/* B-33 / #85: waarom voor batterij-acties + pauze/reserve (slice 1–2) — één tik, niet
+          standaard open. Tekst uit battery-plan `reason` (#84), dry-run zegt "zou". */}
+      <BatteryActionWhy
+        currentAction={batteryPlan?.current_action}
+        reason={batteryPlan?.reason as DecisionReason | undefined}
+        dryRun={status?.dry_run ?? true}
+        overrideActive={Boolean(decision?.override_active)}
+        capBlockedAlert={alerts.some((a) => a.key === "charge_blocked_by_cap")}
+      />
+      {/* B-63 / #88 + B-95: risk banner only when coverage is below the covered
+          threshold; covered/100% is the hero trust-marker (one surface). */}
+      <EveningPeakCoverageCard
+        coverage={batteryPlan?.evening_peak_coverage}
+        heroOwnsCoveredMarker={heroOwnsEveningPeakMarker}
+      />
+      </div>
+      {!error && <EnergyDestinations
+        open={{
+          device: () => navigate("insights"),
+          grid: () => navigate("insights"),
+          car: () => navigate("car"),
+          battery: () => jumpTo(planRef.current),
+        }}
+        addPlug={canManage ? () => navigate("manage", "settings", "devices") : undefined}
+      />}
+    </>
+  );
+
   return (
     <>
       <SkyBackdrop compact={view !== "dashboard"} />
@@ -1448,6 +1510,7 @@ export function App() {
           </>}
           moment={home && <MomentCard />}
           trip={home && !error && carSummary?.enabled ? { data:carSummary, open:()=>navigate("car"), prioritize:band==="ok" && actLine.calm } : undefined}
+          main={dayParts}
           facts={
             <div className="energy-facts">
               {status && (
@@ -1468,9 +1531,6 @@ export function App() {
                   </button>}
                 </div>
               )}
-              <PriceNow prices={prices} />
-              <UsageToday distribution={usageToday} />
-              <SmartPlugs mode="today" />
             </div>
           }
           house={home ? (preview, chartHere) => (
@@ -1706,54 +1766,7 @@ export function App() {
             expectedToday={money?.expectedToday ?? null}
             gridCostToday={gridCostToday}
           />
-          {/* B-101 / B-87: PlanStory is the first major visual after tiles — Nu/Waarom and
-              evening-peak sit below the chart, not between tiles and chart. */}
-          {/* B-97: SoC / Saved live in OutcomeTiles only — PlanStory no longer repeats them. */}
-          <div ref={planRef} tabIndex={-1} className="battery-plan-section" data-testid="battery-plan-section">
-          <div className="plan-heading">
-            <h2>{s.nav.battery}</h2>
-            <button type="button" className="btn-ghost" onClick={() => jumpTo(todayRef.current)}>{s.nav.back}</button>
-          </div>
-          <PlanStory
-            goal={goal}
-            nightly={dayPlanStale || control.chargeActive || batteryPlan?.current_action === "paused" ? null : batteryPlan?.graph?.nightly}
-            story={story?.window === "next" ? story : null}
-            provenance={batteryPlan?.provenance}
-            recentReview={story?.recent_review?.message ?? null}
-            dataQuality={alertsData?.data_quality}
-            nightReserveConfiguredKwh={
-              nightReserveUiActive(strategy?.active)
-                ? (reserveAdvice?.current_night_reserve_kwh ?? null)
-                : null
-            }
-            nightReserveLearnedKwh={
-              nightReserveUiActive(strategy?.active)
-                ? (reserveAdvice?.night_demand_kwh ?? null)
-                : null
-            }
-            buyPool={
-              decision?.buy_pool
-              ?? batteryPlan?.reason?.buy_pool
-              ?? null
-            }
-            solarBasis={decision?.solar_basis ?? null}
-          />
-          {/* B-33 / #85: waarom voor batterij-acties + pauze/reserve (slice 1–2) — één tik, niet
-              standaard open. Tekst uit battery-plan `reason` (#84), dry-run zegt "zou". */}
-          <BatteryActionWhy
-            currentAction={batteryPlan?.current_action}
-            reason={batteryPlan?.reason as DecisionReason | undefined}
-            dryRun={status?.dry_run ?? true}
-            overrideActive={Boolean(decision?.override_active)}
-            capBlockedAlert={alerts.some((a) => a.key === "charge_blocked_by_cap")}
-          />
-          {/* B-63 / #88 + B-95: risk banner only when coverage is below the covered
-              threshold; covered/100% is the hero trust-marker (one surface). */}
-          <EveningPeakCoverageCard
-            coverage={batteryPlan?.evening_peak_coverage}
-            heroOwnsCoveredMarker={heroOwnsEveningPeakMarker}
-          />
-          </div>
+          {error && dayParts}
         </>
       )}
 

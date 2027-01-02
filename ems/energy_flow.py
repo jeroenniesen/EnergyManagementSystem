@@ -133,6 +133,54 @@ def charge_kind(
     return "grid_charge" if bands.grid_batt > bands.solar_batt else "solar_charge"
 
 
+def _home_and_car_w(
+    values: dict[str, float], derived: tuple[float, float, float] | None,
+) -> tuple[float, float]:
+    """(home, car) load in W for one sample: the recorder's own split when it agrees with the
+    meters, otherwise the meters' total minus the charger."""
+    measured_total = max(
+        0.0, values["grid_power_w"] + values["solar_power_w"] + values["battery_power_w"])
+    if derived is not None and abs(derived[0] - measured_total) <= max(100.0, measured_total * .05):
+        return derived[1], derived[2]
+    car = min(measured_total, max(0.0, values["ev_power_w"]))
+    return measured_total - car, car
+
+
+def flows_now(raw_rows: list[dict], derived_rows: list[dict], *, label: str) -> dict:
+    """The same split for the newest recorded sample, in watts (``unit: "W"``).
+
+    Uses what the recorder already stored, so it never contacts a device. Keys match
+    ``EnergyFlows`` without the ``_kwh`` suffix; ``has_data`` is False without a usable sample."""
+    fields = ("grid_power_w", "solar_power_w", "battery_power_w")
+    raw = next((r for r in sorted(raw_rows, key=lambda r: str(r.get("ts")), reverse=True)
+                if all(r.get(f) is not None for f in fields)), None)
+    out: dict = {"period": "now", "unit": "W", "date": label, "partial": True,
+                 "has_data": raw is not None}
+    if raw is None:
+        return out
+    values = {f: float(raw[f]) for f in fields}
+    values["ev_power_w"] = float(raw.get("ev_power_w") or 0.0)
+    row = next((r for r in derived_rows if r.get("ts") == raw.get("ts")
+                and r.get("house_load_w") is not None), None)
+    derived = None
+    if row is not None:
+        total = float(row["house_load_w"])
+        non_ev = row.get("non_ev_load_w")
+        home = float(non_ev) if non_ev is not None else total
+        derived = (total, home, max(0.0, total - home))
+    home_w, car_w = _home_and_car_w(values, derived)
+    # A thousand hours at this power in kWh is the power in watts.
+    b = _allocate_slot(values["solar_power_w"], values["grid_power_w"], values["battery_power_w"],
+                       home_w, car_w, duration_hours=1000.0)
+    names = {"solar": "solar", "grid": "grid", "batt": "battery"}
+    for field, value in zip(SlotBands._fields, b, strict=True):
+        source, sink = field.split("_")
+        key = f"{names[source]}_to_{'car' if sink == 'car' else names.get(sink, sink)}"
+        out[key] = round(value) + 0
+    out.update(at=raw.get("ts"), home=round(home_w), car=round(car_w))
+    return out
+
+
 def build_flows(
     raw_rows: list[dict],
     derived_rows: list[dict],
@@ -179,17 +227,7 @@ def build_flows(
     tot = [0.0] * 10  # the ten SlotBands, accumulated
     for segment in raw_segments:
         values = segment.values
-        measured_total = max(
-            0.0,
-            values["grid_power_w"] + values["solar_power_w"] + values["battery_power_w"],
-        )
-        derived = derived_by.get(segment.observed_at)
-        tolerance_w = max(100.0, measured_total * 0.05)
-        if derived is None or abs(derived[0] - measured_total) > tolerance_w:
-            car = min(measured_total, max(0.0, values["ev_power_w"]))
-            loads = (measured_total - car, car)
-        else:
-            loads = (derived[1], derived[2])
+        loads = _home_and_car_w(values, derived_by.get(segment.observed_at))
         bands = _allocate_slot(
             values["solar_power_w"], values["grid_power_w"], values["battery_power_w"],
             loads[0], loads[1], duration_hours=segment.duration_seconds / 3600.0,

@@ -41,6 +41,7 @@ struct DashboardView: View {
     @State private var energyFrames: [EnergyFlow.Frame] = []
     @State private var energyExpanded = false
     @State private var showsDayPath = false
+    @State private var destinationsRefresh = 0
     @State private var showsBatteryControl = false
     @State private var skyTimes: SkyTimes?
     @State private var moment: DailyMoment?
@@ -214,16 +215,15 @@ struct DashboardView: View {
                 async let finance: Void = dashboardStore.refreshMonthlyFinance()
                 async let notifications: Void = notificationsStore.refresh()
                 async let washTip: Void = dashboardStore.refreshWashAdvice()
-                async let usage: Void = dashboardStore.refreshUsageToday()
-                _ = await (finance, notifications, washTip, usage)
+                destinationsRefresh += 1
+                _ = await (finance, notifications, washTip)
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active, dashboardStore.client != nil else { return }
                 while !Task.isCancelled {
                     async let finance: Void = dashboardStore.refreshMonthlyFinance()
                     async let washTip: Void = dashboardStore.refreshWashAdvice()
-                    async let usage: Void = dashboardStore.refreshUsageToday()
-                    _ = await (finance, washTip, usage)
+                    _ = await (finance, washTip)
                     try? await Task.sleep(for: .seconds(300))
                 }
             }
@@ -293,8 +293,8 @@ struct DashboardView: View {
                                     SalderingCard(change: change, theme: theme).dashboardCard(theme)
                                 }
                                 priceNow
-                                systemLink
                                 dayGlance(snapshot, collapsible: energyFrames.count > 1)
+                                systemLink
                             }
                             .padding(.leading, 16)
                             .padding(.trailing, 8)
@@ -303,6 +303,7 @@ struct DashboardView: View {
                         DashboardPanel {
                             VStack(alignment: .leading, spacing: 14) {
                                 if !decisionsAtHome { selection(channel, time, snapshot) }
+                                energyDestinations
                                 momentCard
                                 personalDay(snapshot, wide: true, section: decisionsAtHome ? .remaining : .all)
                                 schedule(snapshot)
@@ -456,10 +457,11 @@ struct DashboardView: View {
     }
 
     @ViewBuilder private func pairedCards(_ snapshot: MobileDashboardSnapshot, showsHouse: Bool = true) -> some View {
-        momentCard
-        personalDay(snapshot, wide: true, paired: true, showsHouse: showsHouse)
         priceNow
         dayGlance(snapshot, collapsible: energyFrames.count > 1)
+        energyDestinations
+        momentCard
+        personalDay(snapshot, wide: true, paired: true, showsHouse: showsHouse)
     }
 
     private func singleColumn(_ snapshot: MobileDashboardSnapshot) -> some View {
@@ -482,10 +484,13 @@ struct DashboardView: View {
                     nextSection(snapshot)
                     if decisionsAtHome { batteryTimeline(snapshot).dashboardCard(theme) }
                 }
-                momentCard
-                personalDay(snapshot)
+                // Three main parts (owner, 2027-01-01): the home and its plan, the price and the
+                // day, then where the energy goes. Everything else follows.
                 priceNow
                 dayGlance(snapshot)
+                energyDestinations
+                momentCard
+                personalDay(snapshot)
                 if !typeSize.isAccessibilitySize { nextSection(snapshot) }
                 systemLink
             }
@@ -525,6 +530,11 @@ struct DashboardView: View {
                 }
             }
         }
+    }
+
+    private var energyDestinations: some View {
+        EnergyDestinationsView(theme: theme, refresh: destinationsRefresh, openCar: { openCar(.plan) },
+                               openPlan: { path.append(.plan) })
     }
 
     private var washTip: some View {
@@ -747,12 +757,6 @@ struct DashboardView: View {
             if !dashboardStore.isStale && (selected != nil || !decisionsAtHome) {
                 HouseComparison(snapshot: snapshot, frames: energyFrames, selected: selected, theme: theme)
             }
-            if !dashboardStore.demoSessionActive, let usage = dashboardStore.usageTodayIfCurrent(at: Date()),
-               let parts = usage.parts {
-                Divider().padding(.vertical, 3)
-                UsageTodayView(total: usage.totalKwh, parts: parts, theme: theme)
-            }
-            PlugSection(compact: true)
         }
         .padding(splitPlan ? 0 : 14)
         .background {
@@ -1722,65 +1726,6 @@ private struct DayGlanceChart: View {
                 Capsule().fill(themeColor(theme.accent)).frame(width: 16, height: 3)
                 Text("Battery")
             }
-        }
-    }
-}
-
-/// "Vandaag verbruikt": today's house use and how much came from battery, solar and grid.
-private struct UsageTodayView: View {
-    let total: Double
-    let parts: [UsageToday.Part]
-    let theme: EMSTheme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(kwh(total)) used today")
-                .font(.subheadline.weight(.semibold))
-            GeometryReader { proxy in
-                HStack(spacing: 0) {
-                    ForEach(parts, id: \.source) { part in
-                        Rectangle()
-                            .fill(color(part.source))
-                            .frame(width: proxy.size.width * part.share)
-                    }
-                }
-            }
-            .frame(height: 8)
-            .clipShape(Capsule())
-            .accessibilityHidden(true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { legend }
-                VStack(alignment: .leading, spacing: 2) { legend }
-            }
-            .font(.caption)
-            .foregroundStyle(themeColor(theme.muted))
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("dashboard.usageToday")
-    }
-
-    @ViewBuilder private var legend: some View {
-        ForEach(parts, id: \.source) { part in
-            HStack(spacing: 4) {
-                RoundedRectangle(cornerRadius: 2).fill(color(part.source)).frame(width: 9, height: 9)
-                Text("\(label(part.source)) \(kwh(part.kwh))")
-            }
-        }
-    }
-
-    private func label(_ source: UsageToday.Part.Source) -> String {
-        switch source {
-        case .battery: return String(localized: "Battery")
-        case .solar: return String(localized: "Solar")
-        case .grid: return String(localized: "Grid")
-        }
-    }
-
-    private func color(_ source: UsageToday.Part.Source) -> Color {
-        switch source {
-        case .battery: return themeColor(theme.accent)
-        case .solar: return themeColor(theme.amber)
-        case .grid: return themeColor(theme.muted)
         }
     }
 }

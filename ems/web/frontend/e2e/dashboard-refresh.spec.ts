@@ -38,7 +38,7 @@ test("an open dashboard refreshes with one request and a hidden tab with none", 
   await page.clock.runFor(20 * 60_000);
   expect(asked).toEqual([]);
   const back = page.waitForResponse("**/api/dashboard/refresh?*");
-  const plugs = page.waitForResponse("**/api/plugs?period=now");
+  const plugs = page.waitForResponse("**/api/plugs?period=day");
   await show("visible");
   await Promise.all([back, plugs]);
   await page.waitForLoadState("networkidle");
