@@ -5,7 +5,7 @@ import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { pollVisible } from "./pollVisible";
 import { DevicePage, type Values } from "./DevicePage";
-import { deviceFromHash, deviceHash } from "./devicePage";
+import { deviceFromHash, deviceHash } from "./devicePageRules";
 import { DeviceRoles } from "./DeviceRoles";
 import { PlugIcon } from "./SmartPlugs";
 import { watts } from "./power";
