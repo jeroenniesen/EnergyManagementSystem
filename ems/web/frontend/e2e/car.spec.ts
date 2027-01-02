@@ -239,13 +239,13 @@ test.describe("Car view", () => {
     const brandSelect = page.getByTestId("car-brand-select");
     const modelSelect = page.getByTestId("car-model-select");
     await expect(brandSelect).toBeVisible();
-    await expect(brandSelect.locator("option")).toContainText(["Custom", "Skoda", "Tesla"]);
+    await expect(brandSelect.locator("option")).toContainText(["Andere auto", "Skoda", "Tesla"]);
 
     await brandSelect.selectOption("Tesla");
     await modelSelect.selectOption("tesla-model-y-long-range");
     // Autofills battery capacity from the picked model + shows its specs.
     await expect(page.locator("#set-ev\\.battery_kwh")).toHaveValue("75");
-    await expect(page.getByTestId("car-picker-specs")).toContainText("75 kWh usable");
+    await expect(page.getByTestId("car-picker-specs")).toContainText("75 kWh bruikbaar");
     await expect(page.getByTestId("car-config-ac-hint")).toContainText("11 kW");
     await expect(page.getByTestId("car-config-ac-hint")).toContainText(/1[.,]38/);
     await expect(page.getByTestId("car-config-ac-hint")).toContainText(/4[.,]14/);

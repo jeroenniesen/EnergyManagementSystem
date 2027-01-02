@@ -21,6 +21,7 @@ _LEGACY_ACCESS_CAP = _TIER_RANK["operate"]
 
 # Writes any 'user' may perform (the old _WRITE_API_PATHS set).
 OPERATE_PATHS = frozenset({
+    "/api/settings/devices",  # also in ADMIN_PATHS, which wins
     "/api/settings/plugs",
     "/api/settings/plugs/command",  # these are also in ADMIN_PATHS, which wins
     "/api/settings/roles",
@@ -108,6 +109,7 @@ _ADMIN_PREFIXES = ("/api/users", "/api/invites", "/api/remote", "/api/backups")
 # whole process is the most privileged mutation there is — AND session-only (below): no machine or
 # access token may ever trigger a restart, only an interactive admin.
 ADMIN_PATHS = frozenset({
+    "/api/settings/devices",
     "/api/settings/plugs",
     "/api/settings/plugs/command",
     "/api/settings/roles",

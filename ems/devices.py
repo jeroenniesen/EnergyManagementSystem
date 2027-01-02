@@ -346,6 +346,24 @@ def _towers(towers: tuple[list | None, datetime | None], now: datetime) -> list[
     return parts
 
 
+def extra_meters(meters: Iterable[Mapping[str, Any]],
+                 latest: Mapping[str, tuple[Mapping[str, Any], datetime]],
+                 models: Mapping[str, str], now: datetime) -> list[dict]:
+    """Energy meters the resident added, such as the one of a heat pump."""
+    result = []
+    for meter in meters:
+        payload, at = latest.get(meter["source"], ({}, None))
+        counter = counters_from_payload("car", payload)
+        result.append(device(meter["uid"], "meter", words(meter["name"], meter["name"]),
+                             "HomeWizard", [
+            entity("power", payload.get("active_power_w"), at, now),
+            *_optional("energy_total", getattr(counter, "import_kwh", None), at, now),
+            *_optional("returned_total", getattr(counter, "export_kwh", None) or None, at, now),
+            *_meter_extras(payload, at, now),
+        ], room=meter["room"], model=models.get(meter["source"], ""), measures=meter["measures"]))
+    return result
+
+
 def charger(snapshot: Mapping[str, Any], reading: Any, now: datetime) -> dict:
     """The charger through its own connection, next to the separate car meter."""
     label = str(snapshot.get("label") or "")
@@ -463,7 +481,9 @@ def plugs(rows: Iterable[Mapping[str, Any]], now: datetime,
             PLATFORMS.get(row["platform"], ""), entities, room=str(row.get("room") or ""),
             model=model, settings=settings, actions=[] if offline else actions,
             plug=str(row["id"]), purpose=purpose, switching=bool(row.get("switching")),
-            access_lost=bool(row.get("credential_error"))))
+            access_lost=bool(row.get("credential_error")),
+            appliance=str(row.get("kind") or "other"), parent=str(row.get("parent") or ""),
+            platform=str(row["platform"])))
     return result
 
 

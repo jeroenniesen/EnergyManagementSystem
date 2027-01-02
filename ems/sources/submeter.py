@@ -41,7 +41,8 @@ def configured_key(address):
         return _identity(_read(client, ip, "/api"))
 
 
-def inspect(address, *, transport=None, kind="kwh"):
+def read(address, *, transport=None, kind="kwh"):
+    """Identity, model and the whole answer of one meter."""
     if (
         type(address) is not str
         or str(ipaddress.IPv4Address(address)) != address
@@ -54,7 +55,13 @@ def inspect(address, *, transport=None, kind="kwh"):
         if not device or device.kind != kind:
             raise ValueError
         key = _identity(meta)
-        watts = _read(c, address, "/api/v1/data").get("active_power_w")
+        payload = _read(c, address, "/api/v1/data")
+        watts = payload.get("active_power_w")
         if type(watts) not in (int, float) or abs(watts) > 1000000 or not math.isfinite(watts):
             raise ValueError
-        return key, device.model[:36], round(watts)
+        return key, device.model[:36], payload
+
+
+def inspect(address, *, transport=None, kind="kwh"):
+    key, model, payload = read(address, transport=transport, kind=kind)
+    return key, model, round(payload["active_power_w"])

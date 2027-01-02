@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openAddDevice } from "./addDeviceFlow";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { pollVisible } from "./pollVisible";
+import { DevicePage, type Values } from "./DevicePage";
+import { deviceFromHash, deviceHash } from "./devicePage";
 import { DeviceRoles } from "./DeviceRoles";
-import { PlugIcon, SmartPlugs } from "./SmartPlugs";
+import { PlugIcon } from "./SmartPlugs";
 import { watts } from "./power";
 import "./smartPlugs.css";
 
@@ -38,10 +40,17 @@ export type HomeDevice = {
   purpose?: string;
   switching?: boolean;
   access_lost?: boolean;
+  /** A plug: the kind of appliance, the meter above it and how EMS reads it. */
+  appliance?: string;
+  parent?: string;
+  platform?: string;
+  /** An extra energy meter: what it measures. */
+  measures?: string;
+  alerts?: { offline: boolean; done?: boolean };
 };
-type Overview = { demo: boolean; editable: boolean; appliances_pending: boolean; devices: HomeDevice[] };
+type Overview = { demo: boolean; editable: boolean; manage?: boolean; appliances_pending: boolean; devices: HomeDevice[] };
 
-const say = (t: Text) => tr(t.nl, t.en);
+export const say = (t: Text) => tr(t.nl, t.en);
 
 /** A missing reading is a dash, never a zero. */
 export function reading(e: Entity): string {
@@ -63,7 +72,7 @@ export function flow(kind: string, watts: number | null): string {
   return "";
 }
 
-function shown(d: HomeDevice, e: Entity): string {
+export function shown(d: HomeDevice, e: Entity): string {
   const way = e.key === "power" ? flow(d.kind, e.value) : "";
   return way ? way + " " + reading({ ...e, value: Math.abs(e.value!) }) : reading(e);
 }
@@ -82,12 +91,12 @@ const symbols: Record<string, IconName> = {
 };
 
 /** Is the plug on? Unknown when it does not say. */
-function isOn(d: HomeDevice): boolean | undefined {
+export function isOn(d: HomeDevice): boolean | undefined {
   const text = d.entities.find((e) => e.key === "switch" && e.state === "fresh")?.text;
   return text?.en === "On" ? true : text?.en === "Off" ? false : undefined;
 }
 
-function since(d: HomeDevice): string {
+export function since(d: HomeDevice): string {
   if (d.access_lost) return tr("Toegang ontbreekt", "Access unavailable");
   if (d.state === "missing") return tr("Geen meting", "No reading");
   if (d.state === "fresh") return "";
@@ -98,7 +107,7 @@ function since(d: HomeDevice): string {
     : tr("Verouderd", "Outdated");
 }
 
-function Rows({ device, rows }: { device: HomeDevice; rows: Entity[] }) {
+export function Rows({ device, rows }: { device: HomeDevice; rows: Entity[] }) {
   return (
     <dl className="sp-rows">
       {rows.map((e) => (
@@ -111,168 +120,33 @@ function Rows({ device, rows }: { device: HomeDevice; rows: Entity[] }) {
   );
 }
 
-const refusals: Record<string, () => string> = {
-  access_denied: () => tr("De stekker weigert de toegang. Koppel opnieuw.", "The plug refused access. Link it again."),
-  locked: () => tr("De stekker is vergrendeld op aan.", "The plug is locked on."),
-  switching_off: () => tr("Schakelen staat uit voor deze stekker.", "Switching is off for this plug."),
-  local_admin_required: () => tr("Dit kan alleen thuis als beheerder.", "Only at home as an administrator."),
-};
-
-function Controls({ device, reload }: { device: HomeDevice; reload: () => void }) {
-  const [busy, wait] = useState(false),
-    [note, tell] = useState("");
-  async function send(change: Record<string, unknown>) {
-    wait(true);
-    tell("");
-    try {
-      const r = await apiFetch("/api/settings/plugs/command", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: device.plug, ...change }),
-      });
-      if (!r.ok) {
-        const code = (await r.json().catch(() => ({}))).detail;
-        tell(refusals[code]?.() ?? tr("Niet gelukt. Probeer opnieuw.", "That did not work. Try again."));
-      } else reload();
-    } catch {
-      tell(tr("Geen verbinding met EMS.", "Unable to reach EMS."));
-    } finally {
-      wait(false);
-    }
-  }
-  const off = tr(
-    `${say(device.name)} uitzetten? Alles op deze stekker valt uit.`,
-    `Turn off ${say(device.name)}? Everything on this plug loses power.`,
-  );
-  const on = isOn(device);
-  // Only the action that changes something. Without a known position both stay.
-  const actions = device.actions.filter((a) => a.allowed &&
-    !(on === true && a.key === "turn_on") && !(on === false && a.key === "turn_off"));
-  return (
-    <fieldset className="sp-form" disabled={busy}>
-      {on !== undefined && (
-        <p className="sp-state" role="status">{on ? tr("Staat aan", "Is on") : tr("Staat uit", "Is off")}</p>
-      )}
-      {actions.length > 0 && (
-        <div className="sp-actions">
-          {actions.map((a) => (
-            <button
-              type="button"
-              key={a.key}
-              onClick={() => {
-                if (!a.confirm || window.confirm(off)) void send({ action: a.key, confirm: a.confirm });
-              }}
-            >
-              {say(a.name)}
-            </button>
-          ))}
-        </div>
-      )}
-      {(device.actions.some((a) => !a.allowed) || device.settings.some((s) => !s.allowed)) && (
-        <small>
-          {tr("Schakelen staat uit. Je zet het aan bij Stekker beheren.",
-              "Switching is off. Turn it on under Manage plug.")}
-        </small>
-      )}
-      {device.settings.length > 0 && <b>{tr("Instellingen in het apparaat", "Settings in the device")}</b>}
-      {device.settings.map((s) => (
-        <label key={s.key}>
-          {say(s.name)}
-          <select
-            value={s.value}
-            disabled={!s.allowed}
-            onChange={(e) => {
-              const value = e.target.value;
-              const risky = s.confirm === value;
-              const question = s.key === "switch_lock"
-                ? tr("De stekker gaat dan aan en kan niet meer uit. Doorgaan?",
-                     "The plug then turns on and cannot be turned off. Continue?")
-                : tr("Na een stroomstoring blijft dit apparaat dan uit. Doorgaan?",
-                     "After a power cut this device then stays off. Continue?");
-              if (risky && !window.confirm(question)) return;
-              void send({ setting: s.key, value, confirm: risky });
-            }}
-          >
-            {s.options.map((o) => <option key={o.key} value={o.key}>{say(o.name)}</option>)}
-          </select>
-        </label>
-      ))}
-      {busy && <p role="status">{tr("Even geduld…", "One moment…")}</p>}
-      {note && <p role="alert">{note}</p>}
-    </fieldset>
-  );
-}
-
-export function DeviceRow({ device: d, editable = false, open = false, toggle, reload = () => undefined, manage }: {
-  device: HomeDevice;
-  editable?: boolean;
-  open?: boolean;
-  toggle?: () => void;
-  reload?: () => void;
-  manage?: (relink: boolean) => void;
-}) {
-  const main = d.entities.filter((e) => !e.extra);
-  const more = d.entities.filter((e) => e.extra);
+export function DeviceRow({ device: d, open }: { device: HomeDevice; open?: () => void }) {
   const purpose = d.purpose === "solar" ? tr("Zonnepanelen", "Solar panels")
-    : d.purpose === "car" ? tr("Auto", "Car") : "";
+    : d.purpose === "car" ? tr("Auto", "Car")
+    : d.measures === "pump" ? tr("Warmtepomp", "Heat pump") : d.measures === "boiler" ? "Boiler" : "";
   const trouble = d.access_lost || d.state !== "fresh";
   return (
-    <div>
-      <button type="button" className="sp-line" aria-expanded={open} onClick={toggle} data-device={d.id}>
-        {d.kind === "plug" ? <PlugIcon /> : <Icon name={symbols[d.kind] ?? "insights"} />}
-        <span>
-          <b>{say(d.name)}</b>
-          <small>{[d.brand, d.room, purpose].filter(Boolean).join(" · ")}</small>
-          {trouble && <small className="sp-warn">{since(d)}</small>}
-        </span>
-        <b className="sp-now">{summary(d)}</b>
-        <Icon name="next" />
-      </button>
-      {open && (
-        <div className="sp-detail">
-          {d.access_lost && (
-            <p>{tr("Het wachtwoord of token klopt niet meer. Koppel de stekker opnieuw. Je geschiedenis blijft.",
-                   "The password or token no longer works. Link the plug again. Your history stays.")}</p>
-          )}
-          {d.access_lost && editable && manage && (
-            <button type="button" className="sp-primary" onClick={() => manage(true)}>
-              {tr("Opnieuw koppelen", "Link again")}
-            </button>
-          )}
-          <Rows device={d} rows={main} />
-          {d.parts.map((p) => (
-            <div key={p.id}>
-              <b>{say(p.name)}</b>
-              <Rows device={p} rows={p.entities} />
-            </div>
-          ))}
-          {editable && d.plug && d.settings.length + d.actions.length > 0 && (
-            <Controls device={d} reload={reload} />
-          )}
-          {(more.length > 0 || d.model) && (
-            <details>
-              <summary>{tr("Meer gegevens", "More data")}</summary>
-              {d.model && <p>{d.model}</p>}
-              <Rows device={d} rows={more} />
-              {more.length > 0 && <small>{tr("EMS rekent hier niet mee.", "EMS does not calculate with these.")}</small>}
-            </details>
-          )}
-          {editable && d.plug && manage && (
-            <button type="button" onClick={() => manage(false)}>
-              {tr("Stekker beheren", "Manage plug")} ›
-            </button>
-          )}
-        </div>
-      )}
-    </div>
+    <button type="button" className="sp-line" onClick={open} data-device={d.id}>
+      {d.kind === "plug" ? <PlugIcon /> : <Icon name={symbols[d.kind] ?? "insights"} />}
+      <span>
+        <b>{say(d.name)}</b>
+        <small>{[d.brand, d.room, purpose !== say(d.name) && purpose].filter(Boolean).join(" · ")}</small>
+        {trouble && <small className="sp-warn">{since(d)}</small>}
+      </span>
+      <b className="sp-now">{summary(d)}</b>
+      <Icon name="next" />
+    </button>
   );
 }
 
-export function AllDevices() {
+export function AllDevices({ routed = false, onSaved }: {
+  /** The open device is part of the address, so back and a copied link work. */
+  routed?: boolean;
+  onSaved?: (values: Values, configured?: string[]) => void;
+} = {}) {
   const [data, set] = useState<Overview>(),
     [failed, fail] = useState(false),
-    [open, show] = useState(""),
-    [panel, go] = useState<{ plug: string; relink?: boolean }>(),
+    [open, show] = useState(() => routed ? deviceFromHash(window.location.hash) : ""),
     [saved, notice] = useState(""),
     [revision, again] = useState(0);
   useEffect(() => {
@@ -295,29 +169,55 @@ export function AllDevices() {
       stop();
     };
   }, [revision]);
+  useEffect(() => {
+    if (!routed) return;
+    const follow = () => show(deviceFromHash(window.location.hash));
+    window.addEventListener("hashchange", follow);
+    window.addEventListener("popstate", follow);
+    return () => {
+      window.removeEventListener("hashchange", follow);
+      window.removeEventListener("popstate", follow);
+    };
+  }, [routed]);
+  const last = useRef(""); // the row that gets the focus back
+  useEffect(() => {
+    if (open) last.current = open;
+    else if (last.current) {
+      document.querySelector<HTMLElement>(`[data-device="${CSS.escape(last.current)}"]`)?.focus();
+      last.current = "";
+    }
+  }, [open]);
+  function go(id: string, message = "") {
+    notice(message);
+    if (routed) window.location.hash = deviceHash(id);
+    show(id);
+  }
   if (!data)
     return (
       <p role="status">
         {failed ? tr("Apparaten niet bereikbaar", "Devices unavailable") : tr("Apparaten ophalen…", "Loading devices…")}
       </p>
     );
-  if (panel)
+  const current = data.devices.find((d) => d.id === open);
+  if (current)
     return (
-      <SmartPlugs
-        mode="manage"
-        plug={panel.plug}
-        relinking={panel.relink}
-        done={(message) => {
-          notice(message);
-          go(undefined);
+      <DevicePage
+        key={current.id}
+        device={current}
+        editable={data.editable}
+        manage={!!data.manage && !data.demo}
+        back={(message) => {
+          go("", message);
           again((n) => n + 1);
         }}
+        reload={() => again((n) => n + 1)}
+        onSaved={onSaved}
       />
     );
-  const small = (d: HomeDevice) => d.kind === "plug" || d.kind === "appliance";
+  const small = (d: HomeDevice) => ["plug", "appliance", "meter"].includes(d.kind);
   const groups = [
     { name: tr("Energie in huis", "Home energy"), devices: data.devices.filter((d) => !small(d)) },
-    { name: tr("Stekkers en apparaten", "Plugs and appliances"), devices: data.devices.filter(small) },
+    { name: tr("Stekkers en meters", "Plugs and meters"), devices: data.devices.filter(small) },
   ].filter((g) => g.devices.length);
   return (
     <>
@@ -333,15 +233,7 @@ export function AllDevices() {
           <div key={g.name} className="sp-group">
             {groups.length > 1 && <h3>{g.name}</h3>}
             {g.devices.map((d) => (
-              <DeviceRow
-                key={d.id}
-                device={d}
-                editable={data.editable}
-                open={open === d.id}
-                toggle={() => show(open === d.id ? "" : d.id)}
-                reload={() => again((n) => n + 1)}
-                manage={d.plug ? (relink) => go({ plug: d.plug!, relink }) : undefined}
-              />
+              <DeviceRow key={d.id} device={d} open={() => go(d.id)} />
             ))}
           </div>
         ))}

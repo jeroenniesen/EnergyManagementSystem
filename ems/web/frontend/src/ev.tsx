@@ -4,6 +4,7 @@
 // forking. Everything here is presentational: the caller owns the value + persistence (both save
 // through the same /api/settings POST path).
 
+import { tr } from "./i18n";
 import { useEffect, useState } from "react";
 
 // The `ev.car_id` setting (a stable slug or "" for custom) is rendered as brand/model pickers
@@ -177,7 +178,7 @@ export function CarPicker({
     <div className="car-picker" data-testid="car-picker">
       <div className="car-picker-row">
         <select
-          aria-label="Car brand"
+          aria-label={tr("Merk", "Car brand")}
           data-testid="car-brand-select"
           disabled={disabled}
           value={brand}
@@ -187,13 +188,13 @@ export function CarPicker({
             if (!b) onPick(null); // "Custom" — clear the car, keep any manually-set capacity
           }}
         >
-          <option value="">Custom</option>
+          <option value="">{tr("Andere auto", "Custom")}</option>
           {brands.map((b) => (
             <option key={b} value={b}>{b}</option>
           ))}
         </select>
         <select
-          aria-label="Car model"
+          aria-label={tr("Model", "Car model")}
           data-testid="car-model-select"
           disabled={disabled || !brand}
           value={selected?.id ?? ""}
@@ -202,7 +203,7 @@ export function CarPicker({
             onPick(car);
           }}
         >
-          <option value="">{brand ? "Choose a model…" : "—"}</option>
+          <option value="">{brand ? tr("Kies een model…", "Choose a model…") : "—"}</option>
           {models.map((c) => (
             <option key={c.id} value={c.id}>{c.model}</option>
           ))}
@@ -210,7 +211,7 @@ export function CarPicker({
       </div>
       {selected && (
         <p className="car-picker-specs" data-testid="car-picker-specs">
-          {selected.battery_net_kwh} kWh usable · {selected.years}
+          {selected.battery_net_kwh} kWh {tr("bruikbaar", "usable")} · {selected.years}
         </p>
       )}
     </div>

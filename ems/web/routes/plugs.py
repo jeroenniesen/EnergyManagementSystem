@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ems.consumers import sockets
+from ems.consumers.cycle import Cycle
 from ems.consumers.plug_history import CATALOG, KINDS, PlugStore
 from ems.consumers.plug_model import (
     ACTIONS,
@@ -91,6 +92,10 @@ class Plugs:
         self.replaced = None  # set by the app: puts EMS back in Watch only
         self.unchecked: set[str] = set()  # replaced under a role: no answer until a restart
         self.credential_failures = set()
+        self.names: dict[str, str] = {}
+        self.kinds: dict[str, str] = {}
+        self.cycles: dict[str, Cycle] = {}
+        self.on_done = None  # set by the app: tells that an appliance is done
         self.limiter = FixedWindowRateLimiter(max_calls=40, window_seconds=60)
         self.ready = False
 
@@ -140,6 +145,7 @@ class Plugs:
         if self.store and self.ctx.dev_mode == "live":
             try:
                 await asyncio.to_thread(self.store.init)
+                self._describe(await asyncio.to_thread(self.store.targets))
                 self.ready = True
                 return asyncio.create_task(self.run())
             except sqlite3.Error:
@@ -231,6 +237,25 @@ class Plugs:
         }
         if readings:
             await asyncio.to_thread(self.store.record, readings, now.timestamp(), asked)
+
+        await self._finished(targets, readings, now)
+
+    def _describe(self, targets):
+        self.names = {t["id"]: t["name"] for t in targets}
+        self.kinds = {t["id"]: t["kind"] if t["purpose"] == "appliance" else ""
+                      for t in targets}
+
+    async def _finished(self, targets, readings, now):
+        self._describe(targets)
+        self.cycles = {k: v for k, v in self.cycles.items() if k in self.names}
+        for uid, value in readings.items():
+            cycle = self.cycles.setdefault(uid, Cycle())
+            started = cycle.observe(self.kinds[uid], value.watts, now)
+            if started and self.on_done:
+                try:
+                    await self.on_done(uid, self.names[uid], started)
+                except Exception:
+                    _log.warning("Appliance notice failed")
 
     def expire(self):
         now = time.monotonic()

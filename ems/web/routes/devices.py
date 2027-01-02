@@ -16,6 +16,7 @@ from fastapi import APIRouter, Request
 
 from ems import cars, devices
 from ems.consumers.selection import INTEGRATION_DEVICE_ID_KEYS, opted_in_ids
+from ems.house_devices import LABELLED, HouseDevices, can_be_done
 from ems.roles import CONFIG_KEY, METER, PLUG, Config
 from ems.web.context import AppContext
 from ems.web.routes.car import car_soc_estimate
@@ -76,12 +77,32 @@ async def source_changes(source, plugs: Plugs) -> list[dict]:
     return changes
 
 
+def _personal(house: HouseDevices, found: list[dict], now: datetime) -> None:
+    """What the resident chose: names, rooms, messages, and the meters they added."""
+    place = next((i for i, d in enumerate(found) if d["kind"] in ("car", "appliance", "plug")),
+                 len(found))
+    found[place:place] = devices.extra_meters(house.meters(), house.latest, house.models, now)
+    for d in found:
+        if d["id"] in LABELLED:
+            name, room = house.label(d["id"], d["brand"])
+            if name:
+                d["name"] = devices.words(name, name)
+            d["room"] = room
+        if d["kind"] in ("car", "appliance"):
+            continue
+        d["alerts"] = {"offline": house.tells(d["id"])}
+        if can_be_done(d.get("appliance", "")) and d.get("purpose") == "appliance":
+            d["alerts"]["done"] = house.tells(d["id"], "done")
+
+
 def build_router(
     ctx: AppContext,
     plugs: Plugs,
     towers: Callable[[], tuple[list | None, datetime | None]],
     now_utc: Callable[[], datetime],
     driver: Callable[[], Any] = lambda: None,
+    house: HouseDevices | None = None,
+    manage: Callable[[Request], bool] = lambda request: False,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -104,6 +125,11 @@ def build_router(
         if monitor is not None:
             snapshot = monitor.snapshot(now, ctx.settings_cache)
             found.append(devices.charger(snapshot, monitor.latest, now))
+            meter = next((d for d in found if d["id"] == "car-meter"), None)
+            if meter:  # one charger at home is one device, with its own meter inside
+                found.remove(meter)
+                found[-1]["parts"] = [meter | {
+                    "name": devices.words("Controlemeter", "Check meter")}]
         # A database problem in one of these must not hide the meters above.
         try:
             car = await _car(ctx, now)
@@ -126,6 +152,12 @@ def build_router(
                 found += devices.plugs(rows, now, plugs.latest)
         except Exception:
             _log.warning("devices: smart plugs unavailable", exc_info=True)
+        if house is not None:
+            try:
+                await house.refresh()
+                _personal(house, found, now)
+            except Exception:
+                _log.warning("devices: names and messages unavailable", exc_info=True)
         changes = []
         try:
             changes = await source_changes(ctx.source, plugs)
@@ -137,6 +169,8 @@ def build_router(
             "demo": not live,
             # Settings and switching only at home, for an administrator.
             "editable": plugs.admin(request),
+            # Names, rooms and messages: an administrator, also without plugs.
+            "manage": house is not None and house.storage is not None and manage(request),
             # Chosen appliances that no screen has read since EMS started.
             "appliances_pending": bool(chosen) and ctx.consumers_seen is None,
             "devices": found,

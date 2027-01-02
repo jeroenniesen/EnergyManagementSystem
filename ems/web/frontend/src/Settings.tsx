@@ -2034,7 +2034,12 @@ export function Settings({
                   setValues(prev => ({ ...prev, ...value }));
                   setEdited(prev => ({ ...prev, ...value }));
                 }} /></div>}
-              {active === "devices" && <AllDevices />}
+              {active === "devices" && <AllDevices routed onSaved={(saved, limits) => {
+                if (limits) setConfigured(limits);
+                setValues(saved);
+                setEdited(saved);
+                onSaved?.(saved);
+              }} />}
               {active === "add-device" && <AddDevice unsaved={houseDirty} />}
               {(active === "overview" || active === "diagnostics") && (
                 <InstallationStatus values={values} diagnostic={active === "diagnostics"}

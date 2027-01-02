@@ -30,27 +30,12 @@ describe("device overview", () => {
     expect(flow("battery", 420)).toBe("Ontlaadt");
     expect(flow("plug", 420)).toBe("");
   });
-  it("keeps extra data apart and controls away from readers", () => {
-    const view = renderToStaticMarkup(<DeviceRow device={plug} open />);
-    expect(view).toContain("Meer gegevens");
-    expect(view).not.toContain("Na stroomuitval");
-  });
-  it("offers no switch until the owner allows it", () => {
-    const view = renderToStaticMarkup(<DeviceRow device={plug} open editable />);
-    expect(view).not.toContain("Zet uit");
-    expect(view).toContain("Schakelen staat uit");
-    const on = { ...plug, actions: [{ ...plug.actions[0], allowed: true }] };
-    expect(renderToStaticMarkup(<DeviceRow device={on} open editable />)).toContain("Zet uit");
-  });
-  it("offers only the switch that changes something", () => {
-    const switched = (nl: string, en: string) => renderToStaticMarkup(<DeviceRow open editable device={{ ...plug,
-      entities: [...plug.entities, entity("switch", null, { extra: true, state: "fresh", text: { nl, en } })],
-      actions: [{ key: "turn_on", name: { nl: "Zet aan", en: "Turn on" }, confirm: false, allowed: true },
-        { ...plug.actions[0], allowed: true }] }} />);
-    expect(switched("Aan", "On")).toContain("Staat aan");
-    expect(switched("Aan", "On")).not.toContain("Zet aan");
-    expect(switched("Uit", "Off")).toContain("Zet aan");
-    expect(switched("Uit", "Off")).not.toContain("Zet uit");
+  it("shows where a device is and what its meter measures", () => {
+    const meter = { ...plug, id: "meter-x", kind: "meter", plug: undefined, purpose: undefined, room: "Berging", measures: "pump" };
+    const row = renderToStaticMarkup(<DeviceRow device={meter} />);
+    expect(row).toContain("Shelly · Berging · Warmtepomp");
+    expect(renderToStaticMarkup(<DeviceRow device={{ ...meter, name: { nl: "Warmtepomp", en: "Warmtepomp" } }} />))
+      .not.toContain("Berging · Warmtepomp");
   });
   it("leaves a total without a name out of the list", () => {
     const today = entity("energy_today", 1.3, { unit: "kWh" });
