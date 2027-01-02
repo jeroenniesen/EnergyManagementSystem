@@ -369,7 +369,7 @@ def main():
             print("Container retired. Native installation still stopped.")
     except KeyboardInterrupt:
         parser.error("Interrupted. Check ownership and worker cleanup before restart.")
-    except Blocked as exc:
+    except (Blocked, mac.InvalidLaunchAgent) as exc:
         parser.error(str(exc))
     except (
         OSError,

@@ -17,6 +17,12 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   its meter as one device.
 - Two car settings and the car picker are now in Dutch too.
 
+## [0.51.1] - 2027-01-02
+
+- Mac mini migration now reads the watchdog installed by v0.51.0. New installations
+  generate valid XML. If either LaunchAgent cannot be parsed, the check identifies
+  the affected service without printing a traceback.
+
 ## [0.51.0] - 2027-01-02
 
 - Add several Home Assistant plugs at once. EMS finds Home Assistant, links it on
