@@ -29,9 +29,11 @@ the ADR [`2026-12-08-ems-relay`](adr/2026-12-08-ems-relay.md) ("Pinning", "Pairi
    as pressing the button on a HomeWizard socket still require someone at home.
 4. Turn off the same permission to block subsequent management requests. A previously enabled
    battery permission remains independent. Removing the phone invalidates its pairing.
-   Disabling the owner or removing their administrator role clears full management.
+   Disabling the owner or removing their administrator role revokes both permissions.
    A separate local password login has its own rights. After pairing again, approve the new phone.
 
+The app offers reserve hold, must-charge and return to automatic on both routes.
+The web-only raw override intents stay unavailable to phones.
 Changing battery control requires a separate confirmation in the app. Signed requests
 carry `_confirm_control: true` in the same body as the change. The host lock, readiness
 checks and restart requirements remain in effect. Approving a phone does not start control.

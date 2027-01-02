@@ -796,6 +796,15 @@ def test_phone_management_rechecks_signature_and_owner_on_every_request(web, tmp
     approval = {"enabled": True, "confirm": phone["device_id"]}
     assert web.lan.post(path, headers=web.session, json=approval).is_success
 
+    # Approve the independent, narrower control permission as well.
+    assert web.lan.post(path.replace("management", "control"), headers=web.session,
+                        json={"enabled": True}).is_success
+    change = {"strategy.nightly_full": True}
+    sent = remote.post("/api/settings", auth=auth, json=change)
+    assert sent.is_success
+    replay = {k: sent.request.headers[k] for k in ("Authorization", "X-EMS-Signature")}
+    assert web.lan.post("/api/settings", headers=replay, json=change).status_code == 401
+
     class ChangedSettings(httpx.Auth):
         def auth_flow(self, request):
             source = remote.build_request("POST", str(request.url),
@@ -813,7 +822,6 @@ def test_phone_management_rechecks_signature_and_owner_on_every_request(web, tmp
     assert not remote.get("/api/auth", auth=auth).json()["phone_management"]
     assert remote.get("/api/settings", auth=auth).status_code == 404
     assert remote.post("/api/override", auth=auth, json={"intent": None}).status_code == 403
-
 
     with sqlite3.connect(tmp_path / "ems.sqlite") as db:
         db.execute("UPDATE users SET role='admin' WHERE username='admin'")

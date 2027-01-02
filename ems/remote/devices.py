@@ -302,9 +302,11 @@ class DeviceStore:
             await db.execute("""
                 CREATE TRIGGER IF NOT EXISTS revoke_phone_management
                 AFTER UPDATE OF role, disabled ON users
-                WHEN NEW.role <> 'admin' OR NEW.disabled = 1
+                WHEN (OLD.role = 'admin' AND NEW.role <> 'admin')
+                     OR NEW.role = 'reader' OR NEW.disabled = 1
                 BEGIN
-                    UPDATE remote_devices SET management = 0 WHERE user_id = NEW.id;
+                    UPDATE remote_devices SET management = 0, control = NULL
+                    WHERE user_id = NEW.id;
                 END
             """)
             self._ready = True
