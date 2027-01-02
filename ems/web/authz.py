@@ -119,6 +119,7 @@ ADMIN_PATHS = frozenset({
     "/api/consumers/ha/disconnect",
     "/api/trading/test-battery",
     "/api/trading/dry-run-reviewed",
+    "/api/system/software/approval",
     "/api/system/restart",
     "/api/setup/settings",
     # Onboarding LAN sweep: read-only, but it probes the home network — owner only.

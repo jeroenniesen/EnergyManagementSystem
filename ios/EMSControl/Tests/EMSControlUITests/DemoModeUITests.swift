@@ -3,6 +3,39 @@ import UIKit
 
 final class DemoModeUITests: XCTestCase {
     @MainActor
+    func testSoftwareAcrossPoses() {
+        let app = XCUIApplication()
+        app.launchEnvironment["EMS_UI_DEMO"] = "1"
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (pose, flags) in [("Phone", []), ("Book", ["-UITestDivision"]),
+                              ("Table", ["-UITestDivision", "-UITestHorizontal"]),
+                              ("Flat", ["-UITestDivision", "-UITestFlat"]),
+                              ("Narrow", ["-UITestDivision", "-UITestNarrowPane"])] {
+            app.launchArguments = ["-UITestSoftware", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + flags
+            let orientation: UIDeviceOrientation = ["Book", "Flat"].contains(pose) ? .landscapeLeft : .portrait
+            XCUIDevice.shared.orientation = orientation
+            app.launch()
+            XCUIDevice.shared.orientation = orientation
+            let review = app.buttons["Review update"].firstMatch
+            XCTAssertTrue(review.waitForExistence(timeout: 12), pose)
+            review.tap()
+            let schedule = app.buttons["Schedule"].firstMatch
+            XCTAssertTrue(schedule.waitForExistence(timeout: 4), pose)
+            schedule.tap()
+            let confirm = app.buttons["Confirm schedule"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 4), pose)
+            if pose == "Phone" {
+                XCUIDevice.shared.orientation = .landscapeRight
+                XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+            }
+            capturePage(app, name: "Updates-" + pose)
+            app.buttons["Back"].firstMatch.tap()
+            app.buttons["Recovery"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["Recent events"].firstMatch.waitForExistence(timeout: 4), pose)
+        }
+    }
+
+    @MainActor
     func testHomeGuide() {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }

@@ -14,7 +14,7 @@ struct EMSControlApp: App {
     var body: some Scene {
         WindowGroup {
             let relayPush = relayPushSession
-            AppShellView()
+            root
                 .environment(dashboardStore)
                 .environment(appDelegate.notificationRouter)
                 .environment(appDelegate.pushRegistration)
@@ -29,6 +29,19 @@ struct EMSControlApp: App {
                     await dashboardStore.syncRelayPush(relayPush.registration, pairingID: pairingID)
                 }
         }
+    }
+
+    @ViewBuilder private var root: some View {
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["EMS_UI_DEMO"] == "1",
+           ProcessInfo.processInfo.arguments.contains("-UITestSoftware") {
+            SoftwareView().environment(DashboardStore(client: SoftwareFixture.client))
+        } else {
+            AppShellView()
+        }
+        #else
+        AppShellView()
+        #endif
     }
 
     private var pushSession: PushRegistration.Session {

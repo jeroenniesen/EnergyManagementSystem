@@ -252,7 +252,8 @@ class RemoteGate:
         existing = is_control or reminder or (method in READ_METHODS and path in REMOTE_READ_PATHS)
         management = (method, path) in PHONE_ROUTES
         mutation = (method, path) in PHONE_WRITES
-        if not existing and not management:
+        local_update = method == "POST" and path == "/api/system/software/approval"
+        if local_update or (not existing and not management):
             await _json(send, 404, {"detail": "not found"})
             return
         if self._resolve is None:

@@ -295,6 +295,30 @@ def test_disposable_mini_container(site, monkeypatch):
                     time.sleep(1)
                 if expected == "healthy":
                     item = container.runtime(home).inspect(None)
+                    from ems.supervisor.panel import exchange, snapshot
+
+                    data = snapshot(journal, home)
+                    adapter = container.runtime(home)
+                    assert not exchange(adapter, item["Id"], data)
+                    subprocess.run(
+                        [
+                            "/usr/local/bin/docker",
+                            "--host",
+                            "unix://" + str(engine.path),
+                            "exec",
+                            item["Id"],
+                            "/app/.venv/bin/python",
+                            "-B",
+                            "-c",
+                            "from ems.runtime.panel_mail import read, _write; "
+                            "assert read()['phase']=='idle'; "
+                            "import json,time; _write('pending', json.dumps("
+                            "dict(id='test',sent=int(time.time()))).encode())",
+                        ],
+                        check=True,
+                        timeout=15,
+                    )
+                    assert json.loads(exchange(adapter, item["Id"], data))["id"] == "test"
                     # Verify the LAN listener inside the isolated network namespace.
                     # Never publish a test port on the real host.
                     subprocess.run(

@@ -1,5 +1,7 @@
 # Van een bestaande Mac mini naar beheerde EMS Core
 
+Lees voor softwarebeheer na de migratie ook [Updates en herstel](updates-en-herstel.md).
+
 **Status: proefversie.** De migratie staat los van de gewone Mac-update. De release v0.50.0 bevat de opdrachten hieronder nog niet. Gebruik voor een overdracht een uitgebrachte en beoordeelde versie die deze handleiding, het overdrachtsprogramma en de opstartblokkade in de oorspronkelijke installatie bevat. Een gewone update zet geen installatie over.
 
 ## Wat verandert er?

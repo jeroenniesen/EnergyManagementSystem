@@ -17,6 +17,7 @@ from . import updates
 from .docker import ID, Blocked, Docker, Engine, Installation, Offline
 from .launcher import service_file
 from .mac import build_zip, replace
+from .panel import Panel
 from .protocol import lock
 from .service import Supervisor, initialize, read_status, record
 
@@ -166,6 +167,7 @@ class Manager(Supervisor):
     def __init__(self, adapter: Docker, home: Path | None = None):
         super().__init__()
         self.adapter = adapter
+        self.panel = Panel()
         self.home = home
         self.updater = updates.Updater(home) if home and (home / "updates").exists() else None
         self.boot = ""
@@ -190,7 +192,11 @@ class Manager(Supervisor):
                 self.boot = ""
                 self.healthy_since = None
                 self.next_lease = 0.0
-            return self._tick(db)
+            phase = self._tick(db)
+            if self.adapter.install.profile == "mini":
+                if phase in ("healthy", "degraded", "warming"):
+                    self.panel.sync(db, self.home, self.adapter, phase)
+            return phase
         finally:
             os.close(fd)
 
@@ -266,6 +272,13 @@ class Manager(Supervisor):
                     return "stopped"
                 if failures >= 3:
                     return "start_limit"
+                if (
+                    state["Status"] == "exited"
+                    and desired == "running"
+                    and not termination
+                    and state.get("ExitCode") not in (None, 0, 143)
+                ):
+                    db.execute("INSERT INTO events(phase) VALUES ('unexpected_exit')")
                 record(db, "starting", start=True)
             self.adapter.start(cid)
             return "starting"

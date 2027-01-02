@@ -35,7 +35,15 @@ class Engine:
     def __init__(self, path: Path):
         self.path = path
 
-    def request(self, method: str, path: str, body: dict | None = None, *, missing: bool = False):
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: dict | None = None,
+        *,
+        missing: bool = False,
+        panel_output: bool = False,
+    ):
         connection = http.client.HTTPConnection("localhost", timeout=10)
         try:
             with socket.socket(socket.AF_UNIX) as sock:
@@ -55,6 +63,18 @@ class Engine:
                     raise Offline
                 if response.status not in (200, 201, 204, 304):
                     raise Blocked("engine_refused")
+                if panel_output:
+                    frame = response.read(1033)
+                    if not frame:
+                        return b""
+                    if (
+                        len(frame) < 8
+                        or frame[:4] != bytes([1, 0, 0, 0])
+                        or int.from_bytes(frame[4:8], "big") != len(frame) - 8
+                        or len(frame) > 1032
+                    ):
+                        raise Blocked("invalid_panel_reply")
+                    return frame[8:]
                 data = response.read(4_194_305)
                 if len(data) > 4_194_304:
                     raise Blocked("invalid_response")

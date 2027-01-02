@@ -1,5 +1,7 @@
 # Signed Core updates · phases 75 and 76
 
+For local app approval on the Mini, see [Updates en herstel](updates-en-herstel.md). Signed descriptors may include optional plain-text `notes` of up to 600 characters.
+
 This is an opt-in pilot for a **fresh managed container with the full-1 trial label** on the Mac
 reference host or a Linux test host. The local operator owns the installation.
 The Supervisor checks for releases automatically and executes a scheduled,

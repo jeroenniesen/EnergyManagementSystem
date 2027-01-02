@@ -113,11 +113,13 @@ MAX_SIGNED_BODY = 2048
 # Only calls made by the native app. Never a browser session, a general admin
 # token, pairing, token issuance, user management, software updates or backups.
 PHONE_READS = frozenset({
+    "/api/system/software",
     "/api/settings", "/api/settings/diagnostics", "/api/settings/house",
     "/api/devices", "/api/plugs", "/api/car/trial-export", "/api/car/plan",
     "/api/audit", "/api/sky", "/api/push/status", "/health/ready",
 })
 PHONE_WRITES = frozenset({
+    ("POST", "/api/system/software/approval"),  # signed local admin only, blocked on the relay
     ("POST", "/api/settings"), ("POST", "/api/settings/house"),
     ("POST", "/api/settings/house/peblar"), ("POST", "/api/settings/tibber-vehicle"),
     ("POST", "/api/settings/plugs"), ("POST", "/api/settings/plugs/command"),

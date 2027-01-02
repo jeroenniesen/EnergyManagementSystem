@@ -50,6 +50,20 @@ def report(home: Path) -> dict:
         if not item:
             raise Blocked("container_missing")
         status = item["State"]["Status"]
+        if (
+            state["last_event"] == "start_limit"
+            and status == "exited"
+            and state["desired"] == "running"
+        ):
+            result.update(
+                label="Opstarten gepauzeerd",
+                can_stop=True,
+                hint=(
+                    "De startlimiet is bereikt. Kies EMS stoppen, bewaar de gegevens "
+                    "en controleer de oorzaak op deze computer. Start geen tweede installatie."
+                ),
+            )
+            return result
         result["available"] = True
         result["initialized"] = status != "created"
         if result["phase"] in ("committed", "returning"):
