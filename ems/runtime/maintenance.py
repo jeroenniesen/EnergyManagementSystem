@@ -4,9 +4,27 @@ import asyncio
 import os
 import signal
 import socket
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 SOCKET = "/tmp/ems-maintenance.sock"
+
+
+def mini_is_watching(database: str) -> bool:
+    """A settings change may have armed the next boot while this one still watches."""
+    try:
+        uri = Path(database).resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
+            status = dict(
+                db.execute(
+                    "SELECT key,value FROM settings "
+                    "WHERE key IN ('control.dry_run','control.operational')"
+                )
+            )
+            return status == {"control.dry_run": "true", "control.operational": "false"}
+    except (OSError, sqlite3.Error):
+        return False
 
 
 async def listen(control, state, database: str, *, locked: bool):
@@ -16,6 +34,10 @@ async def listen(control, state, database: str, *, locked: bool):
     async def request(reader, writer):
         try:
             if await asyncio.wait_for(reader.readline(), 2) != b"drain-v1\n":
+                return
+            if os.getenv("EMS_MINI_HANDOVER") == "1" and not await asyncio.to_thread(
+                mini_is_watching, database
+            ):
                 return
             if (
                 state._restart_requested

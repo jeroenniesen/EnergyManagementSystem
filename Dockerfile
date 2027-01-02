@@ -12,7 +12,9 @@ RUN cd ems/web/frontend && npm run build
 
 # Stage 2 — lean Python 3.12 runtime serving the API + the built SPA (no runtime CDN).
 FROM python:3.12-slim
-LABEL org.ems.core.protocol="1" org.ems.update="1" org.ems.trial="full-1"
+ARG EMS_REVISION=unknown
+LABEL org.opencontainers.image.revision="$EMS_REVISION"
+LABEL org.ems.core.protocol="1" org.ems.update="1" org.ems.trial="full-1" org.ems.mini="1"
 WORKDIR /app
 
 # Official static-binary install method (no pip/pipx bootstrap needed). Pinned — not :latest —
@@ -35,11 +37,11 @@ COPY --from=frontend /app/ems/web/static/dist ./ems/web/static/dist
 # A private checkout (umask 077) gives COPY root-only files. Keep root ownership
 # and grant Core's group read/traverse access inside the image only. Never touch
 # the data volume. Test the final tree with the same identity as managed Core.
-RUN chgrp -R 65532 ems scripts config.yaml && chmod -R u=rwX,g=rX,o= ems scripts config.yaml
+RUN chgrp -R 65532 ems scripts config.yaml pyproject.toml uv.lock && chmod -R u=rwX,g=rX,o= ems scripts config.yaml pyproject.toml uv.lock
 USER 65532:65532
 RUN .venv/bin/python -B -c 'import ems, ems.config' && \
     test -r ems/main.py && test -r scripts/pilot.yaml && test -r scripts/container-watch.yaml && \
-    test -r config.yaml && test -r ems/web/static/dist/index.html && test ! -w ems/main.py
+    test -r pyproject.toml && test -r uv.lock && test -r config.yaml && test -r ems/web/static/dist/index.html && test ! -w ems/main.py
 # Preserve the original default for the dev entrypoint and derived build stages.
 # Both managed Core and the isolated compose pilot explicitly run as 65532:65532.
 USER root

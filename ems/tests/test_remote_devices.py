@@ -749,6 +749,13 @@ def test_full_phone_management_requires_separate_scoped_approval(web):
     assert web.lan.post(path, headers=web.session, json=approval).status_code == 200
     assert remote.get("/api/settings", auth=second).status_code == 404
     assert remote.post("/api/push/devices", auth=second, json={}).status_code == 404
+    software_path = "/api/system/software"
+    assert web.lan.get(software_path, auth=auth).json()["can_manage"]
+    assert not remote.get(software_path, auth=auth).json()["can_manage"]
+    choice = dict(action="check", confirmed=True, sequence="0", revision=0, at=0)
+    # This fixture is native, so even an approved LAN phone cannot schedule.
+    assert web.lan.post(software_path+"/approval", auth=auth, json=choice).status_code == 409
+    assert remote.post(software_path+"/approval", auth=auth, json=choice).status_code == 404
     assert remote.get("/api/push/status", auth=auth).json()["quiet_hours_supported"]
     assert remote.post("/api/push/test", auth=auth, json={}).status_code == 409
     assert remote.post("/api/notifications/read", auth=second).status_code == 404

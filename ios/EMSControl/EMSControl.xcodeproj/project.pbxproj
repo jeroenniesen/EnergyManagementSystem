@@ -76,6 +76,8 @@
 		A4AC7F65FDFA22E829A9B1EC /* NotificationsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE34CB449C6E2540E29A004B /* NotificationsModels.swift */; };
 		A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E410739D2A3710496D0625 /* DashboardView.swift */; };
 		725148DFE8E12016EF596706 /* SmartPlugView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52548A532064223D4D9F970 /* SmartPlugView.swift */; };
+		C8BB1148C9631F97DEA65EC5 /* SoftwareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftwareView.swift; sourceTree = "<group>"; };
+		E8F93F75EB0391E83A526E0A /* SoftwareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8BB1148C9631F97DEA65EC5 /* SoftwareView.swift */; };
 		725148DFE8E12016EF59670A /* EnergyDestinationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52548A532064223D4D9F97A /* EnergyDestinationsView.swift */; };
 		B1D0C0DE0000000000000A03 /* DeviceOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1D0C0DE0000000000000A04 /* DeviceOverviewView.swift */; };
 		A6051AC0D594B0A546FEC823 /* DashboardFailureState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DB935CCB5A775854090C566 /* DashboardFailureState.swift */; };
@@ -111,6 +113,8 @@
 		EDDA8DBD9BE38004CAF9859F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A610212BA3E911A4FC417B88 /* PrivacyInfo.xcprivacy */; };
 		EEC0E74D439A37CB1C2D9F6C /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720F711D71B00AC0F6976700 /* APIClient.swift */; };
 		AD49F85D82A8A6857F578390 /* SmartPlug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 026E0F94BFBE843E212BF415 /* SmartPlug.swift */; };
+		C85C736459E522DD8B0D3BF4 /* Software.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Software.swift; sourceTree = "<group>"; };
+		4F83A7FAE94C72771784B282 /* Software.swift in Sources */ = {isa = PBXBuildFile; fileRef = C85C736459E522DD8B0D3BF4 /* Software.swift */; };
 		AD49F85D82A8A6857F57839A /* EnergyDestinations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 026E0F94BFBE843E212BF41A /* EnergyDestinations.swift */; };
 		B1D0C0DE0000000000000A01 /* DeviceOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1D0C0DE0000000000000A02 /* DeviceOverview.swift */; };
 		EF963FF881BB7743E2130B73 /* AppShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24CB1980979D24B5EA49FBE4 /* AppShellView.swift */; };
@@ -425,6 +429,7 @@
 				00F8B1F9E78007B8E6F45047 /* ActivityStore.swift */,
 				720F711D71B00AC0F6976700 /* APIClient.swift */,
 				026E0F94BFBE843E212BF415 /* SmartPlug.swift */,
+				C85C736459E522DD8B0D3BF4 /* Software.swift */,
 				026E0F94BFBE843E212BF41A /* EnergyDestinations.swift */,
 				B1D0C0DE0000000000000A02 /* DeviceOverview.swift */,
 				2FDF8C9A73F28D1BF2DCF949 /* AppleGoals.swift */,
@@ -518,6 +523,7 @@
 				378862CC33548C4C96596B8A /* ConnectionView.swift */,
 				78E410739D2A3710496D0625 /* DashboardView.swift */,
 				E52548A532064223D4D9F970 /* SmartPlugView.swift */,
+				C8BB1148C9631F97DEA65EC5 /* SoftwareView.swift */,
 				E52548A532064223D4D9F97A /* EnergyDestinationsView.swift */,
 				B1D0C0DE0000000000000A04 /* DeviceOverviewView.swift */,
 				6382BFC9CB7BE9A85C963547 /* DuoViewport.swift */,
@@ -887,6 +893,7 @@
 			files = (
 				EEC0E74D439A37CB1C2D9F6C /* APIClient.swift in Sources */,
 				AD49F85D82A8A6857F578390 /* SmartPlug.swift in Sources */,
+				4F83A7FAE94C72771784B282 /* Software.swift in Sources */,
 				AD49F85D82A8A6857F57839A /* EnergyDestinations.swift in Sources */,
 				B1D0C0DE0000000000000A01 /* DeviceOverview.swift in Sources */,
 				4E695D73A60245B409F24E62 /* ActivityStore.swift in Sources */,
@@ -952,6 +959,7 @@
 				54D20C7D5F03A7096EA28D35 /* ConnectionView.swift in Sources */,
 				A4C345A7479078FBB7CD3D55 /* DashboardView.swift in Sources */,
 				725148DFE8E12016EF596706 /* SmartPlugView.swift in Sources */,
+				E8F93F75EB0391E83A526E0A /* SoftwareView.swift in Sources */,
 				725148DFE8E12016EF59670A /* EnergyDestinationsView.swift in Sources */,
 				B1D0C0DE0000000000000A03 /* DeviceOverviewView.swift in Sources */,
 				E13D276DEADBAB865988D829 /* DuoViewport.swift in Sources */,

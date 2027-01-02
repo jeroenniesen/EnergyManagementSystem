@@ -1,4 +1,4 @@
-"""Host-side reconciliation for a single watch-only Core, independent of the Docker VM."""
+"""Host-side reconciliation for one managed Core, independent of the Docker VM."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import signal
 import sqlite3
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
@@ -16,6 +17,7 @@ from . import updates
 from .docker import ID, Blocked, Docker, Engine, Installation, Offline
 from .launcher import service_file
 from .mac import build_zip, replace
+from .panel import Panel
 from .protocol import lock
 from .service import Supervisor, initialize, read_status, record
 
@@ -33,7 +35,16 @@ def runtime(home: Path) -> Docker:
     return adapter
 
 
-def prepare(home: Path, engine: Engine, image: str, profile: str) -> Docker:
+def prepare(
+    home: Path,
+    engine: Engine,
+    image: str,
+    profile: str,
+    *,
+    transfer: Callable[[Docker], None] | None = None,
+) -> Docker:
+    if (profile == "mini") != (transfer is not None):
+        raise Blocked("use_mini_handover")
     install = Installation(uuid.uuid4().hex, image, profile, engine.request("GET", "/info")["ID"])
     adapter = Docker(engine, install)
     adapter.verify_image()
@@ -53,6 +64,9 @@ def prepare(home: Path, engine: Engine, image: str, profile: str) -> Docker:
         updates.initialize(db)
         record(db, "provisioning", slot="container")
         adapter.provision()
+        if transfer:
+            # Import into an empty volume before creating any network-capable container.
+            transfer(adapter)
         recreate(db, adapter)
     return adapter
 
@@ -75,6 +89,17 @@ def recreate(db: sqlite3.Connection, adapter: Docker) -> None:
     record(db, "prepared", reset=True)
 
 
+def transferred(home: Path) -> bool:
+    try:
+        meta = json.loads((home / "installation.json").read_bytes())["installation"]
+        if meta["profile"] != "mini":
+            return True
+        marker = Path((home / "native-marker").read_text())
+        return not marker.is_symlink() and marker.read_text() == meta["key"]
+    except (OSError, KeyError, ValueError):
+        return False
+
+
 def command(home: Path, action: str) -> None:
     try:
         fd = lock(home / "maintenance.lock")
@@ -87,6 +112,8 @@ def command(home: Path, action: str) -> None:
 
 
 def _command(home: Path, action: str) -> None:
+    if action != "stop" and not transferred(home):
+        raise Blocked("handover_incomplete")
     if (home / "updates").exists():
         with closing(database(home)) as db:
             if updates.state(db)["phase"] in ("draining", "trial", "rollback"):
@@ -140,6 +167,7 @@ class Manager(Supervisor):
     def __init__(self, adapter: Docker, home: Path | None = None):
         super().__init__()
         self.adapter = adapter
+        self.panel = Panel()
         self.home = home
         self.updater = updates.Updater(home) if home and (home / "updates").exists() else None
         self.boot = ""
@@ -154,13 +182,21 @@ class Manager(Supervisor):
         except BlockingIOError:
             return "maintenance"
         try:
+            if self.adapter.install.profile == "mini" and not transferred(self.home):
+                # Never auto-start after retirement. Still let an operator stop a running Core.
+                if db.execute("SELECT desired FROM controller").fetchone()[0] != "stopped":
+                    return "handover_incomplete"
             previous = self.adapter.install.key
             updates.active(db, self.adapter)
             if self.adapter.install.key != previous:
                 self.boot = ""
                 self.healthy_since = None
                 self.next_lease = 0.0
-            return self._tick(db)
+            phase = self._tick(db)
+            if self.adapter.install.profile == "mini":
+                if phase in ("healthy", "degraded", "warming"):
+                    self.panel.sync(db, self.home, self.adapter, phase)
+            return phase
         finally:
             os.close(fd)
 
@@ -236,6 +272,13 @@ class Manager(Supervisor):
                     return "stopped"
                 if failures >= 3:
                     return "start_limit"
+                if (
+                    state["Status"] == "exited"
+                    and desired == "running"
+                    and not termination
+                    and state.get("ExitCode") not in (None, 0, 143)
+                ):
+                    db.execute("INSERT INTO events(phase) VALUES ('unexpected_exit')")
                 record(db, "starting", start=True)
             self.adapter.start(cid)
             return "starting"

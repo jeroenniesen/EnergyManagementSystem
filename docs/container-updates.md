@@ -1,5 +1,7 @@
 # Signed Core updates · phases 75 and 76
 
+For local app approval on the Mini, see [Updates en herstel](updates-en-herstel.md). Signed descriptors may include optional plain-text `notes` of up to 600 characters.
+
 This is an opt-in pilot for a **fresh managed container with the full-1 trial label** on the Mac
 reference host or a Linux test host. The local operator owns the installation.
 The Supervisor checks for releases automatically and executes a scheduled,
@@ -120,8 +122,9 @@ python3 -m ems.supervisor container schedule --sequence 1
 
 ## Failure boundaries and retention
 
-Only a watch-only Core with a configuration lock accepts the private drain
-request inside its own container. After a clean exit, the original storage is
+The pilot profiles require a watch-only configuration lock before accepting the private drain
+request inside Core. A [migrated Mini](mac-mini-migratie.md) requires a watch-only boot and
+explicit saved watch-only and operational-off settings. Active control blocks the drain. After a clean exit, the original storage is
 kept intact. The networkless reader mounts it read-only, copies the full data
 directory including WAL and keys, creates a SQLite backup and checks integrity,
 migrations and secret readability on the copy. A second disposable SQLite snapshot and the settings key are used for a real

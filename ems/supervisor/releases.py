@@ -29,11 +29,15 @@ class Release:
     image: str
     digest: str
     protocol: int
+    notes: str = ""
 
     def __post_init__(self):
         if (
             type(self.sequence) is not int
             or not 0 < self.sequence < 2**63
+            or not isinstance(self.notes, str)
+            or len(self.notes) > 600
+            or any(not ch.isprintable() and ch != "\n" for ch in self.notes)
             or type(self.protocol) is not int
             or self.protocol != 1
             or self.arch not in ("amd64", "arm64")

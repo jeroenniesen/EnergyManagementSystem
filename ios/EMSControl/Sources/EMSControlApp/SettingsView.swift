@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(PushRegistration.self) private var pushRegistration
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @State private var showSoftware = false
     @State private var confirmForget = false
     @State private var showsPairingScanner = false
     @State private var scannerUnavailable = false
@@ -52,7 +53,7 @@ struct SettingsView: View {
             case .notifications: "push relay stil test alerts"
             case .contract: "tibber leverancier stroomprijs prices gas tariffs"
             case .personal: "taal language privacy support uitloggen kleur illustraties"
-            case .admin: "koppelen pairing qr status diagnose connection systeem logboek toegang"
+            case .admin: "koppelen pairing qr status diagnose connection systeem logboek toegang software update herstel recovery"
             case .away: "weg vakantie holiday"
             }
         }
@@ -119,6 +120,9 @@ struct SettingsView: View {
                 }
             }
             .background(themeColor(theme.background))
+            .fullScreenCover(isPresented: $showSoftware) {
+                SoftwareView()
+            }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -332,6 +336,12 @@ struct SettingsView: View {
                     if current == .admin {
                         serverRows
                         Section("Management") {
+                            if !isDemo, dashboardStore.installationReadClient != nil {
+                                Button { showSoftware = true } label: {
+                                    Label(goalText("Updates en herstel", "Updates and recovery"),
+                                          systemImage: "arrow.triangle.2.circlepath")
+                                }
+                            }
                             installationRow(.overview, split: false)
                             installationRow(.diagnostics, split: false)
                             webSettings("admin")

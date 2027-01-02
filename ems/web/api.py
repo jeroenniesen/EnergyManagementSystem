@@ -1397,6 +1397,8 @@ def create_app(
     # What boot did about the go-live stamp (connection.enforce_go_live_stamp): audited once.
     go_live_boot_action: str | None = None,
 ) -> FastAPI:
+    from ems.web.routes.software import ALERTS, Software, managed
+    software = Software()
     application_clock = clock or SystemClock()
 
     # Appliances insight (#224): mock catalog in mock/replay so the UI has a dry path;
@@ -2075,6 +2077,7 @@ def create_app(
         if override_store is not None:
             await override_store.init()
             stored = await override_store.all()
+            software.alerts = stored.get(ALERTS) is True
             override_box["ov"] = override_from_stored(
                 stored.get(_OV_INTENT), stored.get(_OV_EXP)
             )
@@ -2325,13 +2328,20 @@ def create_app(
         from ems.runtime.maintenance import listen
         maintenance = await listen(
             control, _app.state, str(store.db_path) if store else "",
-            locked=bool(store and dry_run and config_dry_run),
+            locked=bool(store and dry_run and (
+                config_dry_run or os.getenv("EMS_MINI_HANDOVER") == "1"
+            )),
         )
+        software_task = asyncio.create_task(software.monitor(notifier)) if managed() else None
         try:
             if channel := getattr(_app.state, "supervisor", None):
                 channel.started(_app.state.boot_id)
             yield
         finally:
+            if software_task:
+                software_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await software_task
             if maintenance:
                 maintenance.close()
                 await maintenance.wait_closed()
@@ -5370,6 +5380,12 @@ def create_app(
     # Registered ONLY when the identity system is wired: the legacy no-auth middleware branch
     # bypasses required_tier/requires_session, so exposing a restart route there would be ungated.
     if auth_store is not None:
+        software.register(
+            app, runtime=override_store, store=store, dry_run=dry_run,
+            settings=settings_cache, audit=_audit_auth, backup=_backup_state, zone=site_tz,
+            cadence=_sample_cadence_seconds(),
+        )
+
         @app.post("/api/system/restart")
         async def system_restart(request: Request) -> JSONResponse:
             # ADMIN + interactive session is enforced at the gate (authz.ADMIN_PATHS +

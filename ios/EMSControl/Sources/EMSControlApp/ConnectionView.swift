@@ -408,7 +408,7 @@ private struct EMSFieldStyle: ViewModifier {
     }
 }
 
-private struct PrimaryEMSButtonStyle: ButtonStyle {
+struct PrimaryEMSButtonStyle: ButtonStyle {
     let theme: EMSTheme
 
     func makeBody(configuration: Configuration) -> some View {

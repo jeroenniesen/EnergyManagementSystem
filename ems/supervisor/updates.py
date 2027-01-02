@@ -49,25 +49,49 @@ def public(db: sqlite3.Connection) -> dict:
     }
 
 
-def request(db: sqlite3.Connection, action: str, sequence: int = 0, at: int = 0) -> None:
+def request(
+    db: sqlite3.Connection,
+    action: str,
+    sequence: int = 0,
+    at: int = 0,
+    *,
+    revision: int | None = None,
+    ticket: str | None = None,
+) -> None:
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = state(db)
         if row["phase"] in BUSY:
             raise Blocked("maintenance_in_progress")
+        if revision is not None:
+            current = json.loads(row["selected"] or row["offered"] or "{}")
+            if (
+                row["revision"] != revision
+                or current.get("sequence", 0) != sequence
+                or (action in ("cancel", "reschedule") and not row["selected"])
+                or (
+                    action == "check"
+                    and (row["selected"] or int(time.time()) - row["last_check"] < 60)
+                )
+            ):
+                raise Blocked("stale_command")
         if action == "check":
-            db.execute("UPDATE updates SET next_check=0")
+            db.execute("UPDATE updates SET next_check=0,revision=revision+1")
         elif action == "cancel":
             db.execute("""UPDATE updates SET phase='idle', selected=NULL, planned=NULL,
                         revision=revision+1, result='cancelled'""")
-        elif action == "schedule":
+        elif action in ("schedule", "reschedule"):
             target = json.loads(row["offered"] or "{}")
             now = int(time.time())
             if (
                 not sequence
                 or target.get("sequence") != sequence
                 or sequence <= row["blocked"]
-                or row["selected"]
+                or (action == "schedule" and row["selected"])
+                or (
+                    action == "reschedule"
+                    and (not row["selected"] or row["selected"] != row["offered"])
+                )
                 or not now - 60 <= (at or now) <= now + 30 * 86400
             ):
                 raise Blocked("invalid_schedule")
@@ -78,6 +102,11 @@ def request(db: sqlite3.Connection, action: str, sequence: int = 0, at: int = 0)
             )
         else:
             raise Blocked("invalid_command")
+        if ticket:
+            # Commit the ack and the action together, including on supervisor restart.
+            db.execute("CREATE TABLE IF NOT EXISTS panel_ack (id TEXT)")
+            db.execute("DELETE FROM panel_ack")
+            db.execute("INSERT INTO panel_ack VALUES (?)", (ticket,))
 
 
 def failed_check(db: sqlite3.Connection, reason: str) -> None:
@@ -141,7 +170,10 @@ class Updater:
         except Exception:
             failed_check(db, "verification_failed")
             return None
-        payload = json.dumps(asdict(target), sort_keys=True)
+        description = asdict(target)
+        if not target.notes:  # Keep pinned manifests from older Supervisors byte-compatible.
+            del description["notes"]
+        payload = json.dumps(description, sort_keys=True)
         if (
             now < row["last_check"]
             or target.sequence < row["highest"]

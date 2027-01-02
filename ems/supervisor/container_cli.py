@@ -31,9 +31,16 @@ def main(argv: list[str]) -> None:
     for action in ("run", "status", "start", "restart", "stop", "retry", "recreate"):
         actions.add_parser(action)
     trust = actions.add_parser("trust")
+    trust.add_argument(
+        "--app-updates",
+        action="store_true",
+        help="Allow local EMS admins to schedule signed versions from Core",
+    )
     trust.add_argument("--root", type=Path, required=True)
     trust.add_argument("--repository", required=True)
     trust.add_argument("--python", type=Path, required=True)
+    preference = actions.add_parser("app-updates")
+    preference.add_argument("permission", choices=("enable", "disable"))
     actions.add_parser("recovery")
     actions.add_parser("check")
     actions.add_parser("cancel")
@@ -68,6 +75,20 @@ def main(argv: list[str]) -> None:
                 releases.enroll(
                     home, args.repository, args.root, Path("tools/updates/verify.py"), args.python
                 )
+                if args.app_updates:
+                    (home / "updates/app-approval").touch(mode=0o600, exist_ok=True)
+            finally:
+                os.close(fd)
+        elif args.action == "app-updates":
+            if not (home / "updates/trust.json").is_file():
+                raise Blocked("trust_required")
+            fd = lock(home / "maintenance.lock")
+            try:
+                marker = home / "updates/app-approval"
+                if args.permission == "enable":
+                    marker.touch(mode=0o600, exist_ok=True)
+                else:
+                    marker.unlink(missing_ok=True)
             finally:
                 os.close(fd)
         elif args.action in ("schedule", "cancel", "check"):

@@ -11,6 +11,7 @@ import { Profile } from "./Profile";
 import { RemoteSection } from "./RemoteSection";
 import { Settings } from "./Settings";
 import { Setup } from "./Setup";
+import { Software } from "./Software";
 import { SystemView } from "./System";
 
 // "setup" (Inrichten) joined Manage in the five-item nav (UX review PR 8); its hash stays #setup.
@@ -41,7 +42,7 @@ export function Manage({
   /** Bumped by App after the strategy card saves, so Settings re-reads strategy.mode. */
   settingsRevision?: number;
   // Reader read-only mode + admin panel gating (auth slice 2 web) — threaded straight to Settings,
-  // the only sub-tab with mutating controls or an admin-only surface (System/Audit are read-only).
+  // the only sub-tab with mutating controls or an admin-only surface (software permissions come from the server).
   canOperate?: boolean;
   isAdmin?: boolean;
   // Identity auth active → hide the deprecated legacy shared-token knobs in Settings (design §8).
@@ -80,7 +81,7 @@ export function Manage({
           <Setup onOpenSettings={(section) => onTab("settings", section)} onDone={onHome} />
         )}
         {tab === "golive" && <GoLive onOpenSettings={(section) => onTab("settings", section)} />}
-        {tab === "system" && <SystemView onNavigate={onTab} />}
+        {tab === "system" && <><Software /><SystemView onNavigate={onTab} /></>}
         {tab === "audit" && <AuditView />}
         {tab === "profile" && <Profile user={user} identityAuth={identityAuth} />}
       </div>

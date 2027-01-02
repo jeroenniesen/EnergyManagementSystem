@@ -841,7 +841,20 @@ public struct APIClient: Sendable {
         try await jsonRequest(path, method: method, body: body)
     }
 
+    public func fetchSoftware() async throws -> SoftwareStatus {
+        try await get("api/system/software", as: SoftwareStatus.self)
+    }
+
+    public func submitSoftware(_ approval: SoftwareApproval) async throws -> String {
+        guard !isAway else { throw RemoteAccessFailure.notAvailableAway }
+        struct Response: Decodable { let ticket: String }
+        let reply: Response = try await jsonRequest("api/system/software/approval", method: "POST",
+                                                   body: JSONEncoder().encode(approval))
+        return reply.ticket
+    }
+
     private static let managementPosts = [
+        "api/system/software/approval",
         "api/settings", "api/settings/house", "api/settings/house/peblar",
         "api/settings/tibber-vehicle", "api/settings/plugs", "api/settings/plugs/command",
         "api/notifications/read", "api/car/soc", "api/chat", relayPushPath,
