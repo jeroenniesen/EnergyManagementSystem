@@ -22,7 +22,11 @@ from ems.runtime.trial_boot import full_boot
 from ems.sources.vehicle_tibber import TibberVehicle
 
 FAILURES = {
-    31: "transfer_version_space_or_integrity",
+    31: "transfer_integrity",
+    36: "transfer_permission_denied",
+    37: "transfer_source_mismatch",
+    38: "transfer_version_mismatch",
+    39: "transfer_insufficient_space",
     32: "configuration_identity_or_keys",
     33: "observation_mode_setup",
     34: "offline_startup_check",
@@ -98,7 +102,9 @@ def receive_copy(stream: BinaryIO, target: Path, release: str) -> None:
     source_version, source_id, files = json.loads(stream.readline(4096))
     if source_id != runtime_id():
         raise ValueError("revision_mismatch")
-    if source_version != release or not {DB, "config.yaml"} <= files.keys() <= set(FILES):
+    if source_version != release:
+        raise ValueError("version_mismatch")
+    if not {DB, "config.yaml"} <= files.keys() <= set(FILES):
         raise ValueError("incompatible transfer")
     if shutil.disk_usage(target).free < files[DB][0] * 3 + 128 * BLOCK:
         raise ValueError("space")
@@ -288,7 +294,16 @@ def main() -> None:
         watch_only(data / DB)
         stage = 34
         full_boot(data)
-    except Exception:
+    except Exception as exc:
+        if stage == 31:
+            if isinstance(exc, PermissionError):
+                stage = 36
+            elif isinstance(exc, ValueError):
+                stage = {"revision_mismatch": 37, "version_mismatch": 38, "space": 39}.get(
+                    str(exc), stage
+                )
+            elif isinstance(exc, OSError) and exc.errno == 28:
+                stage = 39
         raise SystemExit(stage) from None
 
 

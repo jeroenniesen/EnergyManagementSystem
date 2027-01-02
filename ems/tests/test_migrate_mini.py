@@ -274,7 +274,7 @@ def test_disposable_mini_container(site, monkeypatch):
         "version"
     ]
     try:
-        with pytest.raises(Blocked, match="transfer_version_space_or_integrity"):
+        with pytest.raises(Blocked, match="transfer_version_mismatch"):
             mini.rehearse(root, engine, image, "wrong-version")
         mini.rehearse(root, engine, image, release)
         assert not home.exists() and not mini.marker_path(root).exists()
