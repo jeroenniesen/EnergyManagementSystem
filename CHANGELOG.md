@@ -5,6 +5,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.51.0] - 2027-01-02
+
+- Mac mini owners can rehearse moving EMS to a supervised container, transfer
+  their installation during a maintenance window and verify a return to the
+  previous installation. The regular upgrade leaves the installation in place.
+  A real transfer starts in Watch only mode and pauses home battery control.
+- Settings now shows **Updates and recovery** on the web, iPhone and iPhone Duo.
+  On a managed Mini with a trusted signed feed and local approval, review a
+  specific Core version, install it now or schedule, change or cancel it.
+  The Supervisor waits for Watch only mode. The relay provides status only.
+- Check the last reading, measurement gaps, restart history and backup status.
+  Opt into notifications about updates and recovery. Charging preferences stay intact.
 - Plugs from Home Assistant also appear, and stay online, while the appliance is
   off. Before, EMS hid a plug once its value had not changed for 2.5 minutes.
 - When you add a plug from Home Assistant, plugs come first with their room and
