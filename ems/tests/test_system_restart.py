@@ -1203,6 +1203,11 @@ def test_home_assistant_only_needs_a_restart_for_chosen_appliances(tmp_path, mon
         assert not pending({"consumers.ha.url": "http://192.168.1.70:8123",
                             "consumers.ha.token": "secret", "consumers.ha.enabled": True})
         assert pending({"consumers.ha.device_ids": '["switch.washer"]'})
+    # Linked at boot: the adapter runs already, so a choice applies at once. A new token does not.
+    with TestClient(_full_app(db)) as c:
+        assert not pending({"consumers.ha.device_ids": "[]"})
+        assert not pending({"consumers.ha.device_ids": '["switch.washer"]'})
+        assert pending({"consumers.ha.token": "another"})
 
 
 def test_restart_pending_ignores_live_tagged_setting_changes(tmp_path, monkeypatch):

@@ -207,7 +207,8 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
       if (alive.current) setHub(list_);
       return list_;
     } catch (e) {
-      if (alive.current) setHub("silent");
+      // A list that is on screen stays when refreshing it fails.
+      if (alive.current) setHub((now) => (Array.isArray(now) ? now : "silent"));
       throw e;
     }
   }
@@ -452,7 +453,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
       }
       if (type === "charger" && reading?.type === "charger") {
         await call("/api/settings/house/peblar", {
-          action: "pair", proof: reading.proof, same_meter: same, balance: false,
+          action: "pair", proof: reading.proof, same_meter: same, balance: false, auto: true,
           house_revision: home?.revision, revision: home?.peblar?.revision ?? 0,
           ip: chosen?.ips[0], token: secret.trim(), observe: observe === true,
         });
@@ -460,7 +461,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
         return place("charger");
       }
       if (reading?.type === "kwh" && other) {
-        await house({ action: "meter_pair", ip: chosen?.ips[0], source: reading.source, name: name.trim(), parent: "grid", revision: home?.revision });
+        await house({ action: "meter_pair", auto: true, ip: chosen?.ips[0], source: reading.source, name: name.trim(), parent: "grid", revision: home?.revision });
         return place(reading.source);
       }
       const target = reading?.type === "kwh" ? (role as "solar" | "car") : (type as "p1" | "battery");
@@ -583,10 +584,13 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
           if (!alive.current) return;
           // The list is only kept for ten minutes. Start over with a new one.
           if (e instanceof Refusal && e.code === "expired") {
-            await loadHub();
             tick([]);
+            setItems([]);
             count(0);
             window.dispatchEvent(new Event("ems-plugs-updated"));
+            setHub("silent");
+            go("find");
+            await loadHub();
             go("pick");
             return fail(tr("Dit duurde te lang. Kies je stekkers opnieuw.", "This took too long. Choose your plugs again."));
           }
@@ -1051,7 +1055,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
           <>
             <h3 ref={heading} tabIndex={-1}>{tr("EMS moet één keer opnieuw starten", "EMS needs to restart once")}</h3>
             {restart === "manual" ? (
-              <p role="status">{tr("Dat kan op deze computer niet vanuit dit scherm. Start de computer waarop EMS draait opnieuw op. Daarna doen je nieuwe apparaten mee.", "This computer does not allow that from this screen. Restart the computer that runs EMS. Your new devices then join in.")}</p>
+              <p role="status">{tr("Dat kan niet vanuit dit scherm. Stop EMS op de computer waarop het draait en start het daar opnieuw.", "That is not possible from this screen. Stop EMS on the computer that runs it and start it there again.")}</p>
             ) : restart === "busy" ? (
               <p role="status" className="add-search">{tr("EMS start opnieuw. Laat dit scherm open.", "EMS is restarting. Keep this screen open.")}</p>
             ) : restart === "late" ? (

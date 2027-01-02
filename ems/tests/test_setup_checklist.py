@@ -308,4 +308,8 @@ def test_setup_wizard_post_targets_are_allowlisted():
     added = (flow / "AddDevice.tsx").read_text() + (flow / "addDeviceFlow.ts").read_text()
     # It reads Watch only to report a change, but never sends a control key.
     assert added.replace('?.["control.dry_run"]', "").count('"control.') == 0
-    assert '"/api/settings", {' not in added
+    # The one general settings write links Home Assistant, with exactly these three keys.
+    writes = re.findall(r'"/api/settings", \{(.*?)\}\)', added, re.S)
+    assert len(writes) == added.count('"/api/settings", {') == 1
+    assert re.findall(r'"([\w.]+)":', writes[0]) == [
+        "consumers.ha.url", "consumers.ha.token", "consumers.ha.enabled"]

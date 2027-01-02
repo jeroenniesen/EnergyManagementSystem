@@ -1907,7 +1907,7 @@ export function Settings({
         <div className="settings-access-bar" data-testid="restart-manual-hint">
           <h2 className="settings-group-title">{tr("EMS moet opnieuw starten", "EMS needs to restart")}</h2>
           <p className="settings-group-hint">
-            {tr("Dat kan hier niet vanuit dit scherm. Start de computer waarop EMS draait opnieuw op.", "That is not possible from this screen. Restart the computer that runs EMS.")}
+            {tr("Dat kan niet vanuit dit scherm. Stop EMS op de computer waarop het draait en start het daar opnieuw.", "That is not possible from this screen. Stop EMS on the computer that runs it and start it there again.")}
           </p>
         </div>
       )}

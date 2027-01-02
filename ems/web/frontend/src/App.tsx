@@ -1381,10 +1381,10 @@ export function App() {
         <Alerts
           alerts={visibleAlerts}
           settings={canManage}
+          operate={canOperate}
           control={() => { navigate("dashboard"); setControlOpen(true); }}
           retry={async () => {
-            await new Promise((done) => setTimeout(done, 1500));
-            const r = await apiFetch("/api/alerts").catch(() => null);
+            const r = await apiFetch("/api/alerts?fresh=true").catch(() => null);
             if (r?.ok) setAlertsData(await r.json());
           }}
         />

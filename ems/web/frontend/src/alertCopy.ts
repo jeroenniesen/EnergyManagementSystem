@@ -17,15 +17,20 @@ export type AlertCopy = {
 };
 
 /** One short line per alert. The server text stays the fallback, so a new alert is never lost. */
-export function alertCopy(a: AlertItem): AlertCopy {
+export function alertCopy(a: AlertItem, watching = false): AlertCopy {
   const gone = (title: string, text: string): AlertCopy => ({ title, text, button: "retry" });
+  // Without these readings EMS hands the battery back to itself. Only call that done once it is.
+  const handed = watching ? ""
+    : a.message.includes("confirmed in its own self-use")
+      ? tr("Je accu regelt het nu zelf. ", "Your battery now runs itself. ")
+      : tr("EMS laat je accu het zelf regelen, maar dat is nog niet bevestigd. ", "EMS is handing control back to your battery, not confirmed yet. ");
   switch (a.key) {
     case "grid_missing": case "grid_stale":
       return gone(tr("Slimme meter reageert niet", "Smart meter does not respond"),
-        tr("EMS stuurt je accu nu niet aan. Zit de meter nog goed vast?", "EMS is not controlling your battery now. Is the meter still plugged in?"));
+        handed + tr("Zit de meter nog goed vast?", "Is the meter still plugged in?"));
     case "soc_missing": case "soc_stale":
       return gone(tr("Accu reageert niet", "Battery does not respond"),
-        tr("EMS stuurt hem nu niet aan. Staat hij aan?", "EMS is not controlling it now. Is it switched on?"));
+        handed + tr("Staat hij aan?", "Is it switched on?"));
     case "battery_missing": case "battery_stale":
       return gone(tr("Accu geeft geen vermogen door", "Battery does not report its power"),
         tr("Staat hij aan en heeft hij netwerk?", "Is it switched on and connected?"));
@@ -65,9 +70,11 @@ export function alertCopy(a: AlertItem): AlertCopy {
     case "battery_command_unconfirmed":
       return { title: tr("Accu heeft nog niet gereageerd", "Battery has not responded yet"),
         text: tr("EMS probeert het vanzelf opnieuw.", "EMS tries again by itself.") };
-    case "battery_cluster_mismatch":
-      return { title: tr("Een toren van je accu doet niet mee", "One tower of your battery does not join in"),
+    case "battery_cluster_mismatch": {
+      const tower = [...new Set(a.message.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g))].join(", ");
+      return { title: tr(`Accutoren ${tower} doet niet mee`, `Battery tower ${tower} does not join in`),
         text: tr("Blijft dit zo? Zet die toren uit en weer aan.", "Still there later? Switch that tower off and on again.") };
+    }
     case "charge_blocked_by_cap":
       return { title: CHARGE_BLOCKED_BY_CAP.banner,
         text: tr("EMS laadt weer zodra dat mag. Je hoeft niets te doen.", "EMS charges again when allowed. Nothing for you to do.") };

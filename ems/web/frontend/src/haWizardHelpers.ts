@@ -114,7 +114,7 @@ export function probeErrorMessage(result: HaProbeResult): string {
     case "url_mismatch":
       return tr("Dit is een ander adres dan het bewaarde. Vul de token opnieuw in.", "This is not the saved address. Enter the token again.");
     case "tls_error":
-      return tr("De beveiligde verbinding werkt niet. Gebruik thuis http:// of herstel het certificaat.", "The secure connection fails. Use http:// at home or fix the certificate.");
+      return tr("Het certificaat past niet bij dit adres. Gebruik het adres waarmee je Home Assistant zelf opent.", "The certificate does not match this address. Use the address you open Home Assistant with yourself.");
     default:
       return tr("Home Assistant geeft geen antwoord. Controleer het adres.", "Home Assistant does not respond. Check the address.");
   }

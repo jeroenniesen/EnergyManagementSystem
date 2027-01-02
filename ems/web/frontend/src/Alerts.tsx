@@ -7,10 +7,12 @@ const RANK: Record<string, number> = { critical: 3, warning: 2, info: 1 };
 const LINK = { prices: "manage/settings/prices", forecast: "manage/settings/site" };
 
 /** Every notice in the app: one line, and one sentence with one button after a tap. */
-export function Alerts({ alerts, settings, retry, control }: {
+export function Alerts({ alerts, settings, operate, retry, control }: {
   alerts: AlertItem[];
   /** This person may open the settings. */
   settings: boolean;
+  /** This person may control the battery by hand. */
+  operate: boolean;
   /** Ask the server again. Resolves when the new list is on screen. */
   retry: () => Promise<void>;
   control: () => void;
@@ -18,8 +20,9 @@ export function Alerts({ alerts, settings, retry, control }: {
   const sorted = [...alerts].sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0));
   // The badge at the top already says that EMS only watches. It is no news next to a problem.
   const shown = sorted.length > 1 ? sorted.filter((a) => a.key !== "dry_run_active") : sorted;
+  const watching = alerts.some((a) => a.key === "dry_run_active" || a.key === "no_live_prices");
   if (!shown.length) return null;
-  const rows = shown.map((a) => <Line key={a.key} {...{ alert: a, settings, retry, control }} />);
+  const rows = shown.map((a) => <Line key={a.key} {...{ alert: a, watching, settings, operate, retry, control }} />);
   return (
     <section className="alerts" data-testid="alerts">
       {shown.length === 1 ? rows : (
@@ -32,9 +35,12 @@ export function Alerts({ alerts, settings, retry, control }: {
   );
 }
 
-function Line({ alert, settings, retry, control }: { alert: AlertItem; settings: boolean; retry: () => Promise<void>; control: () => void }) {
+function Line({ alert, watching, settings, operate, retry, control }: {
+  alert: AlertItem; watching: boolean; settings: boolean; operate: boolean; retry: () => Promise<void>; control: () => void;
+}) {
   const [busy, wait] = useState(false);
-  const copy = alertCopy(alert);
+  const copy = alertCopy(alert, watching);
+  const allowed = copy.button === "retry" || (copy.button === "control" ? operate : settings);
   const shared = {
     className: `alert-line alert-${alert.severity}`,
     "data-severity": alert.severity,
@@ -58,7 +64,7 @@ function Line({ alert, settings, retry, control }: { alert: AlertItem; settings:
     <details {...shared}>
       <summary>{copy.title}</summary>
       <p data-testid="alert-text">{copy.text}</p>
-      {copy.button && (settings || copy.button === "retry") && <button type="button" className="btn-ghost" disabled={busy} onClick={press}>{labels[copy.button]}</button>}
+      {copy.button && allowed && <button type="button" className="btn-ghost" disabled={busy} onClick={press}>{labels[copy.button]}</button>}
     </details>
   );
 }

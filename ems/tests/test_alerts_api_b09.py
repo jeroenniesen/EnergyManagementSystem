@@ -111,3 +111,17 @@ def test_no_alert_about_a_meter_the_home_does_not_have():
     assert not {"soc_missing", "battery_missing"} & battery(None)
     assert "ev_missing" in keys(object())
     assert "ev_missing" not in keys(None)
+
+
+def test_try_again_reads_the_meters_now():
+    tracker = FreshnessTracker()
+    tracker.register(*SIGNALS)
+    app = create_app(MockSource(), dry_run=True, dev_mode="mock",
+                     price_source=MockPriceSource(AMS), controller=_controller(),
+                     freshness=tracker)
+    with TestClient(app) as c:
+        def keys(query=""):
+            return {a["key"] for a in c.get("/api/alerts" + query).json()["alerts"]}
+
+        assert "solar_missing" in keys()
+        assert "solar_missing" not in keys("?fresh=true")

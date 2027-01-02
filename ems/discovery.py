@@ -200,7 +200,8 @@ HA_MDNS = "_home-assistant._tcp.local"
 def ha_from_mdns(instances: list) -> list[FoundDevice]:
     """Home Assistant on the home network. `detail` is the address the resident then confirms.
 
-    Built from the address and port only. The URL it announces itself can point anywhere."""
+    Built from the address and port. Of the URL it announces, which can point anywhere, only
+    the scheme counts."""
     found = {}
     for inst in instances:
         ip, port = getattr(inst, "ipv4", ""), getattr(inst, "port", 0) or 8123
@@ -209,7 +210,10 @@ def ha_from_mdns(instances: list) -> list[FoundDevice]:
         except ValueError:
             continue
         if private:
-            found[ip] = FoundDevice("ha", ip, "Home Assistant", "", f"http://{ip}:{port}")
+            txt = getattr(inst, "txt", {}) or {}
+            own = str(txt.get("internal_url") or txt.get("base_url") or "")
+            scheme = "https" if own.lower().startswith("https://") else "http"
+            found[ip] = FoundDevice("ha", ip, "Home Assistant", "", f"{scheme}://{ip}:{port}")
     return list(found.values())
 
 

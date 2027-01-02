@@ -32,12 +32,13 @@ def house_draft(saved, settings, evidence):
     return record, layout
 
 
-def draft_record(record, layout, saved):
+def draft_record(record, layout, saved, auto=False):
+    """`auto`: the add-device route finishes this draft itself. Work of a resident stays theirs."""
     return {
         **record,
         "revision": record.get("revision", 0) + 1,
         "draft_balancing": saved.get(BALANCE, False) is True,
-        "draft_auto": not record.get("draft") or record.get("draft_auto") is True,
+        "draft_auto": auto and (not record.get("draft") or record.get("draft_auto") is True),
         "draft": Layout.model_validate(layout.model_dump()).model_dump(),
     }
 
@@ -120,7 +121,8 @@ def review(body, saved, settings, evidence, reading, identity):
         car.scope = "grid"
     if before == layout.model_dump() and (record.get("draft") or record.get("active")):
         return None
-    return draft_record(record, layout, saved)
+    auto = body.get("auto") is True and body.get("balance") is not True
+    return draft_record(record, layout, saved, auto)
 
 
 def reserved(settings, ip):
@@ -173,7 +175,7 @@ def meter_record(body, saved, settings, evidence, reading):
                 phase=body.get("phase", "unknown"),
             )
         )
-        record = draft_record(record, layout, saved)
+        record = draft_record(record, layout, saved, body.get("auto") is True)
     except ValueError:
         raise HTTPException(422, "invalid_house_layout") from None
     meters[source] = {"ip": ip, "name": layout.nodes[-1].name}

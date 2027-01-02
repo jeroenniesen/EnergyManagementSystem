@@ -125,7 +125,7 @@ test.describe("Apply & restart", () => {
 
     const hint = page.getByTestId("restart-manual-hint");
     await expect(hint).toBeVisible();
-    await expect(hint).toContainText("Start de computer waarop EMS draait");
+    await expect(hint).toContainText("Stop EMS op de computer");
     await expect(page.getByTestId("restart-apply-button")).toHaveCount(0);
     await expect(page.getByTestId("restart-confirm-panel")).toHaveCount(0);
   });
