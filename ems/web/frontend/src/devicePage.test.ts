@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choices, deviceFromHash, deviceHash, expectedLimits, typed } from "./devicePage";
+import { choices, deviceFromHash, deviceHash, expectedLimits, typed } from "./devicePageRules";
 import { parseAppHash } from "./settingsRoute";
 
 describe("the page of one device", () => {
