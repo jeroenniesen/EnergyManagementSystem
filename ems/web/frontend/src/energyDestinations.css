@@ -107,3 +107,13 @@
 @media (forced-colors: active) {
   .ed-ribbon, .ed rect, .ed-row > i, .ed-bar i, .ed-legend i { forced-color-adjust: none; }
 }
+
+.ed-plugs h3 { font-size: .9rem; color: var(--muted); margin-bottom: 6px; }
+.ed-plugs ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 8px; }
+.ed-plugs li {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px 4px 14px;
+  border: 1px solid var(--line); border-radius: 16px;
+}
+.ed-plugs a { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; color: inherit; text-decoration: none; }
+.ed-plugs a:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 8px; }
+.ed-plugs small { color: var(--muted); font-size: .88rem; }

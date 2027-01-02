@@ -262,3 +262,35 @@ def test_a_dropped_device_is_told_once_and_survives_a_restart():
     up = check(41, NOW + timedelta(minutes=41), restored["plug-a"])
     assert (up["key"], up["title"]) == ("device_up", "Vriezer weer bereikbaar")
     assert open_incidents_from_notifications([down, up]) == {}
+
+
+def _switch(kind, purpose="appliance", chosen=""):
+    plug = {"appliance": kind, "purpose": purpose,
+            "actions": [{"key": k} for k in ("turn_on", "turn_off", "identify")]}
+    devices.guarded(plug, chosen)
+    return plug["guard"], [a["key"] for a in plug["actions"] if a["ask"]]
+
+
+def test_the_kind_of_appliance_decides_how_careful_the_switch_is():
+    assert _switch("audio") == ("direct", [])
+    assert _switch("iron") == ("ask", ["turn_on"])
+    assert _switch("washer") == _switch("other") == ("ask", ["turn_off"])
+    assert _switch("freezer") == ("locked", ["turn_off"])
+    assert _switch("audio", "solar") == ("ask", ["turn_off"])  # no appliance at all
+    assert _switch("audio", chosen="ask") == ("ask", ["turn_on", "turn_off"])
+    assert _switch("freezer", chosen="direct") == ("direct", [])
+
+
+def test_the_resident_chooses_another_guard_and_the_usual_one_is_not_stored(tmp_path):
+    home = Home(tmp_path, record())
+    assert home.post("plug-b", "guard", guard="locked").status_code == 200
+    assert home.saved(KEY)["plug-b"]["guard"] == "locked"
+    found = devices.plugs([{"id": "b", "name": "Tv", "platform": "shelly", "kind": "tv",
+                            "read_at": NOW.isoformat(), "offline": False}], NOW)
+    asyncio.run(home.devices.refresh())
+    _personal(home.devices, found, NOW)
+    assert found[-1]["guard"] == "locked"
+    assert home.post("plug-b", "guard", guard="direct").status_code == 200
+    assert home.saved(KEY)["plug-b"]["guard"] == ""  # follows the kind again
+    assert home.post("solar", "guard", guard="ask").status_code == 422
+    assert home.post("plug-b", "guard", guard="anders").status_code == 422

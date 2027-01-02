@@ -4,6 +4,7 @@
 // Reads recorded history and cached plug readings only, never on the dashboard poll.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
+import { isOn, say, useDevices } from "./AllDevices";
 import { apiFetch } from "./auth";
 import {
   biggest, COLUMN, destinationsModel, layout,
@@ -14,6 +15,8 @@ import { locale, localized } from "./i18n";
 import { Icon } from "./icons";
 import { pollVisible } from "./pollVisible";
 import { watts } from "./power";
+import { houseHash } from "./homeList";
+import { PlugSwitch, switchable } from "./PlugSwitch";
 import { PlugIcon } from "./SmartPlugs";
 import "./energyDestinations.css";
 
@@ -71,6 +74,8 @@ export const DESTINATIONS_COPY = localized({
       over: "De stekkers meten samen meer dan het hele huis. Daarom splitsen we het huis nu niet. Controleer de stekkers.",
     },
     add: "Stekker toevoegen",
+    plugs: "Stekkers",
+    off: "Uit",
     empty: { now: "Er is nu geen recente meting.", day: "Vandaag is er nog te weinig gemeten.", week: "Deze week is er nog te weinig gemeten." },
     loading: "Energie ophalen…",
     failed: "De energieverdeling is nu niet op te halen.",
@@ -126,6 +131,8 @@ export const DESTINATIONS_COPY = localized({
       over: "The plugs together measure more than the whole home, so the home is not split now. Check the plugs.",
     },
     add: "Add a plug",
+    plugs: "Plugs",
+    off: "Off",
     empty: { now: "There is no recent reading.", day: "Too little has been measured today.", week: "Too little has been measured this week." },
     loading: "Loading energy…",
     failed: "The energy breakdown is unavailable right now.",
@@ -368,6 +375,34 @@ export function summary(model: DestinationsModel, period: DestinationPeriod): st
     + (top ? " " + T.biggest(nameOf(top, model), valueOf(top, model)) : "");
 }
 
+/** Every plug that can be switched, also the ones that are off and use nothing. */
+function Plugs() {
+  const { data, reload } = useDevices();
+  useEffect(() => {
+    window.addEventListener("ems-plugs-updated", reload);
+    return () => window.removeEventListener("ems-plugs-updated", reload);
+  }, [reload]);
+  const plugs = data?.editable ? data.devices.filter((d) => d.plug && Array.isArray(d.actions) && switchable(d)) : [];
+  if (!plugs.length) return null;
+  return (
+    <section className="ed-plugs" aria-label={DESTINATIONS_COPY.plugs} data-testid="destinations-plugs">
+      <h3>{DESTINATIONS_COPY.plugs}</h3>
+      <ul>
+        {plugs.map((d) => {
+          const power = d.entities.find((e) => e.key === "power" && e.state === "fresh")?.value;
+          return (
+            <li key={d.id}>
+              <a href={"#" + houseHash(d.id)}><b>{say(d.name)}</b>
+                <small>{!isOn(d) ? DESTINATIONS_COPY.off : typeof power === "number" ? watts(power) : ""}</small></a>
+              <PlugSwitch device={d} reload={reload} />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function EnergyDestinations({ open = {}, addPlug }: { open?: Open; addPlug?: () => void }) {
   const T = DESTINATIONS_COPY;
   const [period, setPeriod] = useState<DestinationPeriod>("day");
@@ -413,6 +448,7 @@ export function EnergyDestinations({ open = {}, addPlug }: { open?: Open; addPlu
           {model.note && <p className="ed-note">{T.notes[model.note]}</p>}
         </>
       )}
+      <Plugs />
       {data && (
         <div className="ed-foot">
           <p>

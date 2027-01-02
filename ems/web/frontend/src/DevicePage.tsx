@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openAddDevice } from "./addDeviceFlow";
-import { Rows, isOn, partTrouble, say, shown, since, type HomeDevice } from "./AllDevices";
+import { DeviceIcon, Rows, isOn, partTrouble, say, shown, since, type HomeDevice } from "./AllDevices";
 import { apiFetch } from "./auth";
-import { choices, deviceHash, expectedLimits, headline, typed } from "./devicePage";
+import { refusal } from "./deviceProblems";
+import { choices, expectedLimits, headline, typed } from "./devicePage";
 import { CarPicker, parseScheduleClient, type CarModel } from "./ev";
 import { locale, tr } from "./i18n";
 import { nightReserveUiActive } from "./labels";
+import { houseHash } from "./homeList";
+import { PlugSwitch } from "./PlugSwitch";
 import { SmartPlugs } from "./SmartPlugs";
 import { fuseLabel } from "./tibberHome";
 
@@ -69,30 +72,12 @@ function Entry({ label, hint, value, unit = "", numeric = false, max = 40, empty
   );
 }
 
-const problems: Record<string, () => string> = {
-  local_admin_required: () => tr("Dit kan alleen thuis als beheerder.", "Only at home as an administrator."),
-  admin_required: () => tr("Dit kan alleen thuis als beheerder.", "Only at home as an administrator."),
-  access_denied: () => tr("De stekker weigert de toegang. Koppel opnieuw.", "The plug refused access. Link it again."),
-  relink_required: () => tr("Koppel de stekker eerst opnieuw.", "Link the plug again first."),
-  locked: () => tr("De stekker is vergrendeld op aan.", "The plug is locked on."),
-  switching_off: () => tr("Schakelen staat uit voor deze stekker.", "Switching is off for this plug."),
-  in_role: () => tr("EMS rekent met deze stekker. Kies eerst een andere bron bij Alle apparaten.",
-    "EMS calculates with this plug. First choose another source under All devices."),
-  in_use: () => tr("De laadpaal hangt aan deze meter. Pas dat eerst aan in Mijn huis.",
-    "The charger depends on this meter. Change that in My home first."),
-  already_used: () => tr("Deze meter is al gekoppeld.", "This meter is already linked."),
-  meter_unavailable: () => tr("Geen energiemeter gevonden op dit adres.", "No energy meter found at this address."),
-  limits_changed: () => tr("Elders gewijzigd. Je ziet nu de juiste waarde.", "Changed elsewhere. You now see the right value."),
-  changed_elsewhere: () => tr("Elders gewijzigd. Probeer opnieuw.", "Changed elsewhere. Try again."),
-  busy: () => tr("Even wachten en opnieuw proberen.", "Wait a moment and try again."),
-};
-
 const DIRECTIONS: [number, string, string][] = [
   [-180, "Noord", "North"], [-135, "Noordoost", "North-east"], [-90, "Oost", "East"], [-45, "Zuidoost", "South-east"],
   [0, "Zuid", "South"], [45, "Zuidwest", "South-west"], [90, "West", "West"], [135, "Noordwest", "North-west"],
 ];
 
-export function DevicePage({ device, editable, manage, back, reload, onSaved }: {
+export function DevicePage({ device, editable, manage, back, reload, onSaved, notice, wiring, link: linking, focus = true }: {
   device: HomeDevice;
   /** Plugs may be changed here. */
   editable: boolean;
@@ -101,6 +86,12 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
   back: (message?: string) => void;
   reload: () => void;
   onSaved?: (values: Values, configured?: string[]) => void;
+  /** What the home layout adds: a check that is still to do, the place in the home, the charger link. */
+  notice?: ReactNode;
+  wiring?: ReactNode;
+  link?: ReactNode;
+  /** False when nobody asked for this device yet. */
+  focus?: boolean;
 }) {
   // What was just saved counts at once, also before the list has been read again.
   const [changed, remember] = useState<Partial<HomeDevice>>({});
@@ -133,8 +124,8 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
   const may = isPlug ? editable : manage;
 
   useEffect(() => {
-    title.current?.focus();
-  }, [d.id, relinking]);
+    if (focus) title.current?.focus();
+  }, [d.id, relinking, focus]);
   async function load() {
     try {
       const r = await apiFetch("/api/settings");
@@ -184,8 +175,7 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
       }
       tell({
         bad: true,
-        text: problems[String(answer.detail)]?.() ?? (r.status === 403 ? problems.admin_required()
-          : tr("Niet opgeslagen. Probeer opnieuw.", "Not saved. Try again.")),
+        text: refusal(r.status, answer.detail),
       });
     } catch {
       tell({ bad: true, text: tr("Geen verbinding met EMS.", "Unable to reach EMS.") });
@@ -234,7 +224,7 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
   if (relinking && d.plug)
     return (
       <SmartPlugs
-        mode="manage" plug={d.plug} relinking
+        relink={d.plug}
         done={(message) => {
           relink(false);
           if (message) tell({ text: message });
@@ -294,7 +284,7 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
     </button>
   );
   const add = (label: string) => (
-    <button type="button" className="dp-row" onClick={() => openAddDevice(deviceHash(d.id))}>
+    <button type="button" className="dp-row" onClick={() => openAddDevice(houseHash(d.id))}>
       <span>{label}</span><span>›</span>
     </button>
   );
@@ -304,22 +294,6 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
   const danger = (label: string, run: () => void) => (
     <button type="button" className="dp-row sp-danger" onClick={run}>{label}</button>
   );
-  async function unlinkCharger() {
-    if (!window.confirm(tr("Laadpaal ontkoppelen? EMS stopt met uitlezen. Laden blijft gewoon werken.",
-      "Unlink the charger? EMS stops reading it. Charging keeps working."))) return;
-    let revision: unknown, source = "";
-    try {
-      const body = await (await apiFetch("/api/settings/house")).json();
-      ({ revision, source } = body.peblar ?? {});
-    } catch {
-      /* answered below */
-    }
-    if (source !== "local")
-      return tell({ bad: true, text: tr("Deze koppeling beheer je op de computer van EMS.",
-        "This connection is managed on the EMS computer.") });
-    if (await post("/api/settings/house/peblar", { action: "disconnect", revision })) back(tr("Ontkoppeld", "Unlinked"));
-  }
-
   const main = d.entities.find((e) => e.key === headline(d)) ?? d.entities[0];
   const status = d.entities.filter((e) => e !== main && !e.extra && e.state !== "missing" &&
     ["state", "power"].includes(e.key)).map((e) => shown(d, e));
@@ -353,6 +327,12 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
           <Switch label={tr("Aan en uit zetten in EMS", "Turn on and off in EMS")} on={!!d.switching}
             save={(switching) => void plugEdit({ switching })} />
         )}
+        {d.switching && d.guard && manage && (
+          <Pick label={tr("De schakelaar", "The switch")} value={d.guard}
+            options={[["direct", tr("Schakelt direct", "Switches at once")], ["ask", tr("Vraagt eerst", "Asks first")],
+              ["locked", tr("Op slot in de lijst", "Locked in the list")]]}
+            save={(guard) => own({ action: "guard", guard }, { guard: guard as HomeDevice["guard"] })} />
+        )}
         {d.settings.filter((s) => s.allowed).map((s) => (
           <Pick key={s.key} label={say(s.name)} value={s.value} options={s.options.map((o) => [o.key, say(o.name)])}
             save={async (value) => {
@@ -373,6 +353,7 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
         back(tr("Stekker verwijderd", "Plug removed"));
       }
     };
+    const blink = d.actions.find((a) => a.key === "identify" && a.allowed);
     connection = asking === "remove" ? (
       <div className="sp-form dp-ask" role="group" aria-label={tr("Verwijderen", "Remove")}>
         <b>{tr("Wat doen we met de meetgeschiedenis?", "What about the measurement history?")}</b>
@@ -386,6 +367,9 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
       </div>
     ) : (
       <>
+        {blink && (
+          <button type="button" className="dp-row" onClick={() => void command({ action: blink.key })}>{say(blink.name)}</button>
+        )}
         <button type="button" className="dp-row" onClick={() => relink(true)}>
           <span>{tr("Opnieuw koppelen of vervangen", "Link again or replace")}</span><span>›</span>
         </button>
@@ -440,6 +424,8 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
               winter ? { disabled: true, hint: tr("Geldt alleen in de zomer", "Summer only") } : {})}
             {pick("battery.usable_kwh", tr("Bruikbare capaciteit", "Usable capacity"), [5.4, 10.8, 16.2, 21.6], "kWh")}
             {amount("battery.purchase_eur", tr("Aankoopprijs", "Purchase price"), "€", tr("Niet ingevuld", "Not set"))}
+            {text("name")}
+            {text("room")}
             {alert("offline", offline)}
             {extra("battery")}
           </>
@@ -470,7 +456,10 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
                 : tr(`Klopt ${name(o)} met je meterkast? EMS blijft met laden onder deze grens.`,
                      `Does ${name(o)} match your meter cupboard? EMS keeps charging below this limit.`))
                 && set({ "control.grid_fuse": o })} />
+            {text("name")}
+            {text("room")}
             {alert("offline", offline)}
+            {extra("grid")}
           </>
         );
         connection = add(replace);
@@ -480,6 +469,7 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
         settings = (
           <>
             {text("name")}
+            {text("room")}
             {amount("site.kwp", tr("Vermogen panelen", "Panel power"), "kWp")}
             {pick("site.azimuth", tr("Richting", "Direction"),
               DIRECTIONS.map(([n]) => n).filter((n) => n !== -180 || Number(values["site.azimuth"]) !== 180), "°",
@@ -503,6 +493,7 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
         settings = (
           <>
             {text("name")}
+            {text("room")}
             {pick("ev.charger_kw", tr("Laadvermogen", "Charging power"), [3.7, 7.4, 11, 22], "kW")}
             {pick("ev.circuit_a", tr("Laadgroep", "Charging circuit"), [0, 16, 20, 25, 32, 40], "A",
               { name: (n) => n === 0 ? tr("Onbekend", "Unknown") : undefined })}
@@ -514,12 +505,7 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
             {extra("charger")}
           </>
         );
-        connection = d.kind === "charger" ? (
-          <>
-            {link(tr("Koppeling wijzigen", "Change the connection"), "manage/settings/house")}
-            {danger(off, () => void unlinkCharger())}
-          </>
-        ) : (
+        connection = d.kind === "charger" ? linking : (
           <>
             {add(replace)}
             {danger(off, () => void unlink(
@@ -559,9 +545,14 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
 
   return (
     <section className="sp sp-flat dp" aria-label={say(d.name)} data-testid="device-page">
-      <button type="button" className="dp-back" onClick={() => back()}>‹ {tr("Alle apparaten", "All devices")}</button>
-      <h3 ref={title} tabIndex={-1}>{say(d.name)}</h3>
-      <small>{[d.brand, d.room].filter(Boolean).join(" · ")}</small>
+      <button type="button" className="dp-back" onClick={() => back()}>‹ {tr("Mijn huis", "My home")}</button>
+      <div className="dp-head">
+        <DeviceIcon kind={d.kind} />
+        <div>
+          <h3 ref={title} tabIndex={-1}>{say(d.name)}</h3>
+          <small>{[d.brand, d.room].filter(Boolean).join(" · ")}</small>
+        </div>
+      </div>
       <div className="dp-live">
         <div>
           <b>{main ? shown(d, main) : "—"}</b>
@@ -570,15 +561,9 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
           {(d.access_lost || d.state !== "fresh") && <span className="sp-warn">{since(d)}</span>}
           {partTrouble(d) && <span className="sp-warn">{partTrouble(d)}</span>}
         </div>
-        {may && d.actions.filter((a) => a.allowed && !(on === true && a.key === "turn_on") &&
-          !(on === false && a.key === "turn_off")).map((a) => (
-          <button type="button" key={a.key} disabled={busy} onClick={() => {
-            const question = tr(`${say(d.name)} uitzetten? Alles op deze stekker valt uit.`,
-              `Turn off ${say(d.name)}? Everything on this plug loses power.`);
-            if (!a.confirm || window.confirm(question)) void command({ action: a.key, confirm: a.confirm });
-          }}>{say(a.name)}</button>
-        ))}
+        {isPlug && may && <PlugSwitch device={d} reload={reload} full />}
       </div>
+      {notice}
       {d.access_lost && (
         <>
           <p>{tr("Het wachtwoord of token klopt niet meer. Je geschiedenis blijft.",
@@ -600,6 +585,12 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved }: 
       {may && !settings && !isPlug && d.kind !== "appliance" && (
         <p role="status">{failed ? tr("Instellingen niet bereikbaar.", "Settings unavailable.")
           : tr("Instellingen ophalen…", "Loading settings…")}</p>
+      )}
+      {wiring && (
+        <>
+          <h4>{tr("Aansluiting", "Place in the home")}</h4>
+          {wiring}
+        </>
       )}
       {may && connection && (
         <>

@@ -79,6 +79,8 @@ import { PriceNow, usePrices } from "./PriceNow";
 import { EnergyDestinations } from "./EnergyDestinations";
 import { TodaysMove, useTodaysMove } from "./TodaysMove";
 import { GoLiveNudge } from "./GoLive";
+import { openAddDevice } from "./addDeviceFlow";
+import { ToastHost } from "./toast";
 import { shouldNudgeGoLive } from "./goLiveModel";
 import { type Strategy, StrategyCard } from "./StrategyCard";
 import { AiValidationCard } from "./AiValidationCard";
@@ -1326,13 +1328,14 @@ export function App() {
           car: () => navigate("car"),
           battery: () => jumpTo(planRef.current),
         }}
-        addPlug={canManage ? () => navigate("manage", "settings", "devices") : undefined}
+        addPlug={canManage ? () => openAddDevice() : undefined}
       />}
     </>
   );
 
   return (
     <>
+      <ToastHost />
       <SkyBackdrop compact={view !== "dashboard"} />
       <div className={view === "dashboard" ? "app energy-dashboard" : "app"}>
       <AppNavigation current={navSection} canOperate={canOperate} canManage={canManage}

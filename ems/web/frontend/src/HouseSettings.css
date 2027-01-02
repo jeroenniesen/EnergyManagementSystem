@@ -136,12 +136,13 @@
   height: 20px;
   flex-shrink: 0;
 }
-.hh-wrap .hh-node[data-current="true"],
+.hh-row[data-current="true"],
 .hh-node[data-found="true"],
 .hh-note {
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));
 }
-.hh-wrap .hh-node[data-current="true"] {
+.hh-row[data-current="true"] {
+  border-radius: 14px;
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 .hh-node span {
@@ -220,7 +221,7 @@
 }
 .hh-wrap .hh-primary {
   background: var(--accent);
-  color: #082c28;
+  color: #05211e;
   font-weight: 650;
   font-size: 14px;
   padding: 8px 14px;
@@ -264,6 +265,11 @@
   }
   .hh-wrap .hh-node {
     font-size: 14px;
+  }
+  .hh-node strong {
+    max-width: 38%;
+    white-space: normal;
+    text-align: right;
   }
   .hh-wrap .hh-line input:is([type="text"], [type="password"]),
   .hh-wrap .hh-line select {
@@ -358,3 +364,109 @@
 .hh-wrap .home-journey .hh-primary{margin-inline-start:auto}
 .home-journey :is(button,small){min-width:0;white-space:normal;text-align:start}
 .home-journey .hh-line{flex-wrap:wrap}
+
+.hh-row {
+  display: flex;
+  align-items: center;
+}
+.hh-wrap .hh-row .hh-node {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.hh-wrap small.hh-amber {
+  color: var(--amber-text);
+}
+.hh-wrap h3.hh-group {
+  margin: 18px 8px 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.hh-more {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+}
+.hh-more > .hh-link {
+  justify-content: flex-start;
+  padding-inline: 8px;
+}
+.hh-check {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  text-align: left;
+  background: var(--summer-tint);
+  color: var(--amber-text);
+}
+.hh-check p {
+  margin: 0 0 8px;
+}
+.hh-check > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hh-wrap .hh-check button:not(.hh-primary) {
+  color: inherit;
+  padding-inline: 12px;
+}
+/* Wide: the list and the device next to each other, the device stays in view. */
+.hh-editor {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+}
+@container (min-width:671px) {
+  /* The device itself is a container too, so it cannot ask for this width. */
+  .hh-grid {
+    --back: none;
+  }
+}
+@container (max-width:670px) {
+  .hh-editor {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .hh-wrap .hh-row[data-current="true"] {
+    background: none;
+    box-shadow: none;
+  }
+  .hh-grid[data-deep="true"] .hh-editor {
+    animation: hh-slide 0.2s ease-out;
+  }
+}
+@keyframes hh-slide {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-wrap .hh-grid .hh-editor {
+    animation: none;
+  }
+}
+/* On a phone an open device has its own title and its own way back. */
+@media (max-width: 700px) {
+  .settings-content-inner:has(.hh-grid[data-deep="true"]) > .settings-section-head,
+  .settings-content:has(.hh-grid[data-deep="true"]) > .settings-back,
+  .hh-wrap:has(.hh-grid[data-deep="true"]) > .hh-state {
+    display: none;
+  }
+}
+.hh-wrap .hh-row[data-current="true"] .hh-node:hover {
+  background: transparent;
+}
+.hh-editor .dp button.dp-back {
+  display: var(--back, inline-flex);
+}
+.hh-wrap .dp-row {
+  justify-content: space-between;
+}
+.hh-editor .dp-card .hh-line :is(select, input[type="text"]) {
+  width: auto;
+  margin-top: 0;
+}

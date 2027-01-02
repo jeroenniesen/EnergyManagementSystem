@@ -117,7 +117,7 @@ export function UserAccount({
     <section className="manage-workspace" data-testid="user-account">
       <div className="manage-panel" data-testid="manage-panel">
         <Profile user={user} identityAuth canManage={false} />
-        <h2>{tr("Alle apparaten", "All devices")}</h2>
+        <h2>{tr("Mijn huis", "My home")}</h2>
         <AllDevices />
         <RemoteSection isAdmin={false} identityAuth />
         <AccountTokens />

@@ -73,7 +73,6 @@ describe("settings section hash (#368)", () => {
     expect([...SETTINGS_SECTION_IDS]).toEqual([
       "overview",
       "house",
-      "devices",
       "add-device",
       "diagnostics",
       "connection",

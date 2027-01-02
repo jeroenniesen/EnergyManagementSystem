@@ -143,7 +143,7 @@ export function waitsForRestart(values: Record<string, unknown>, power: Record<s
 
 const BACK = "ems.add.back";
 /** Every button that adds a device ends up here. */
-export function openAddDevice(back = "manage/settings/devices") {
+export function openAddDevice(back = "manage/settings/house") {
   try {
     sessionStorage.setItem(BACK, back);
   } catch {
@@ -153,8 +153,8 @@ export function openAddDevice(back = "manage/settings/devices") {
 }
 export function backFromAddDevice(): string {
   try {
-    return sessionStorage.getItem(BACK) || "manage/settings/devices";
+    return sessionStorage.getItem(BACK) || "manage/settings/house";
   } catch {
-    return "manage/settings/devices";
+    return "manage/settings/house";
   }
 }

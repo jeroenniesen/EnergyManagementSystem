@@ -4,7 +4,6 @@
 export const SETTINGS_SECTION_IDS = [
   "overview",
   "house",
-  "devices",
   "add-device",
   "diagnostics",
   "connection",
@@ -66,10 +65,12 @@ export function parseAppHash(hash: string): ParsedAppHash {
   if (raw === "setup") return { view: "setup", tab: "settings" };
   if (raw === "manage" || raw === "manage/settings") return { view: "manage", tab: "settings" };
 
-  // One device has its own address: manage/settings/devices/<id> (see devicePage.ts).
-  const section = raw.match(/^manage\/settings\/(?:(devices)\/[^/]+|([^/]+))$/);
+  // One device has its own address: manage/settings/house/<id> (see homeList.ts). "devices" was
+  // a second list until 2027; its bookmarks open the same device in the home.
+  const section = raw.match(/^manage\/settings\/(?:(house|devices)\/[^/]+|([^/]+))$/);
   if (section) {
-    const id = decodeSegment(section[1] ?? section[2]);
+    const named = decodeSegment(section[1] ?? section[2]);
+    const id = named === "devices" ? "house" : named;
     return {
       view: "manage",
       tab: "settings",

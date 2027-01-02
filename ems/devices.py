@@ -17,7 +17,9 @@ from ems.consumers.plug_model import (
     POWER_SETTINGS,
     SETTINGS,
     SWITCH_ACTIONS,
+    asks_first,
     production,
+    usual_guard,
 )
 from ems.freshness import DEFAULT_STALE_AFTER_S, Freshness, classify
 from ems.meter_counters import counters_from_payload
@@ -484,7 +486,18 @@ def plugs(rows: Iterable[Mapping[str, Any]], now: datetime,
             access_lost=bool(row.get("credential_error")),
             appliance=str(row.get("kind") or "other"), parent=str(row.get("parent") or ""),
             platform=str(row["platform"])))
+        guarded(result[-1])
     return result
+
+
+def guarded(plug: dict, chosen: str = "") -> None:
+    """How careful its switch is: what the resident chose, else what fits the appliance."""
+    # A plug on solar panels or a car is no appliance: never switch that by accident.
+    kind = plug["appliance"] if plug["purpose"] == "appliance" else "other"
+    plug["guard"] = chosen or usual_guard(kind)
+    for action in plug["actions"]:
+        action["ask"] = action["key"] in SWITCH_ACTIONS and asks_first(
+            kind, plug["guard"], action["key"])
 
 
 def _setting(key: str, value: str) -> dict:

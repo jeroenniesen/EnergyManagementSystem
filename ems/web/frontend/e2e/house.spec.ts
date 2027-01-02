@@ -67,12 +67,14 @@ for (const width of [390, 1440]) {
         .getByRole("button", { name: /Draw a part|Onderdeel tekenen/i })
         .click();
       await editor
+        .locator(".hh-options, .hh-editor")
         .getByRole("button", { name: /Submeter|Tussenmeter/i })
         .click();
       await editor.getByRole("textbox", { name: /Name|Naam/i }).fill("Garage");
       await editor
         .getByRole("button", { name: /Check layout|Controleer indeling/i })
         .click();
+      await expect(editor.getByText(/Je hebt de indeling gewijzigd|You changed the layout/).filter({ visible: true })).toHaveCount(1);
       await expect(editor.locator(".hh-warning")).toContainText("Garage");
       await expect(
         editor.getByRole("button", {
@@ -82,7 +84,7 @@ for (const width of [390, 1440]) {
       await editor
         .getByRole("button", { name: /Save draft|Concept bewaren/i })
         .click();
-      await expect(editor.locator(".hh-state")).toContainText(
+      await expect(page.locator(".toast")).toContainText(
         /Draft saved|Concept bewaard/i,
       );
       await expect(
@@ -103,7 +105,7 @@ test("House preview checks a real local admin session without saving", async ({ 
     editor.getByRole("button", { name: /Add device|Apparaat toevoegen/i }),
   ).toBeVisible();
   await expect(page.getByTestId("field-control.grid_fuse")).toHaveCount(0);
-  await page.getByTestId("group-grid").click();
+  await page.goto("/#manage/settings/grid");
   const grid = page.getByTestId("settings");
   await expect(page.getByTestId("house-connection")).toBeVisible();
   const fuse = grid.getByTestId("field-control.grid_fuse").locator("select");

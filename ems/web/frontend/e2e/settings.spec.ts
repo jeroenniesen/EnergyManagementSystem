@@ -95,8 +95,7 @@ test.describe("EMS settings", () => {
     await signInAdmin(page);
     await page.goto("/");
     await page.getByTestId("nav-manage").click();
-    await page.getByTestId("topic-home").click();
-    await page.getByTestId("group-grid").click();
+    await page.goto("/#manage/settings/grid");
     const fuse = page.getByTestId("field-control.grid_fuse");
     await expect(fuse).toBeVisible();
     await expect(fuse.locator("select")).toHaveValue("unset");
@@ -135,9 +134,8 @@ test.describe("EMS settings", () => {
     const s = page.getByTestId("settings");
     await expect(s).toBeVisible();
     // The sidebar lists the section titles (grouped under the settings headers).
-    await expect(s).toContainText("Netaansluiting en laadgroep");
     await expect(s.getByTestId("group-meters")).toBeVisible();
-    await expect(s).toContainText("Je installatie");
+    await expect(s).toContainText("Mijn huis");
     await expect(s).toContainText("Persoonlijk");
     await expect(s).toContainText("Beheer");
     // Account / API tokens must not clutter the top of Settings — they live under Access.
@@ -1487,7 +1485,7 @@ test("a failed circuit save keeps the draft and cancelling Back preserves the pr
   await page.route("**/api/settings", route => route.request().method() === "POST"
     ? route.fulfill({ status: 503, body: "unavailable" })
     : route.fulfill({ json: settings }));
-  await page.goto("/#manage/settings/home");
+  await page.goto("/#manage/settings/charger");
   await page.getByTestId("group-grid").click();
   const input = page.getByTestId("field-ev.circuit_a").locator("input");
   await input.fill("16");
@@ -1502,6 +1500,6 @@ test("a failed circuit save keeps the draft and cancelling Back preserves the pr
   await expect(page).toHaveURL(/#manage\/settings\/grid$/);
   page.once("dialog", dialog => dialog.accept());
   await page.goBack();
-  await expect(page).toHaveURL(/#manage\/settings\/home$/);
+  await expect(page).toHaveURL(/#manage\/settings\/charger$/);
   await expect(page.getByTestId("group-grid")).toBeVisible();
 });

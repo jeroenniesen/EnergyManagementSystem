@@ -1,12 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { openAddDevice } from "./addDeviceFlow";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { pollVisible } from "./pollVisible";
-import { DevicePage, type Values } from "./DevicePage";
-import { deviceFromHash, deviceHash } from "./devicePage";
-import { DeviceRoles } from "./DeviceRoles";
+import { DevicePage } from "./DevicePage";
 import { PlugIcon } from "./SmartPlugs";
 import { watts } from "./power";
 import "./smartPlugs.css";
@@ -35,7 +32,7 @@ export type HomeDevice = {
   entities: Entity[];
   parts: HomeDevice[];
   settings: { key: string; name: Text; value: string; confirm: string; options: Option[]; allowed: boolean }[];
-  actions: { key: string; name: Text; confirm: boolean; allowed: boolean }[];
+  actions: { key: string; name: Text; confirm: boolean; allowed: boolean; ask?: boolean }[];
   plug?: string;
   purpose?: string;
   switching?: boolean;
@@ -46,9 +43,11 @@ export type HomeDevice = {
   platform?: string;
   /** An extra energy meter: what it measures. */
   measures?: string;
+  /** How careful the switch of a plug is. */
+  guard?: "direct" | "ask" | "locked";
   alerts?: { offline: boolean; done?: boolean };
 };
-type Overview = { demo: boolean; editable: boolean; manage?: boolean; appliances_pending: boolean; devices: HomeDevice[] };
+export type Overview = { demo: boolean; editable: boolean; manage?: boolean; appliances_pending: boolean; devices: HomeDevice[] };
 
 export const say = (t: Text) => tr(t.nl, t.en);
 
@@ -126,17 +125,26 @@ export function Rows({ device, rows }: { device: HomeDevice; rows: Entity[] }) {
   );
 }
 
-export function DeviceRow({ device: d, open }: { device: HomeDevice; open?: () => void }) {
+export function DeviceIcon({ kind }: { kind: string }) {
+  return kind === "plug" ? <PlugIcon /> : <Icon name={symbols[kind] ?? "insights"} />;
+}
+
+/** Brand, room and what it is for. */
+export function about(d: HomeDevice): string {
   const purpose = d.purpose === "solar" ? tr("Zonnepanelen", "Solar panels")
     : d.purpose === "car" ? tr("Auto", "Car")
     : d.measures === "pump" ? tr("Warmtepomp", "Heat pump") : d.measures === "boiler" ? "Boiler" : "";
+  return [d.brand, d.room, purpose !== say(d.name) && purpose].filter(Boolean).join(" · ");
+}
+
+export function DeviceRow({ device: d, open }: { device: HomeDevice; open?: () => void }) {
   const trouble = d.access_lost || d.state !== "fresh";
   return (
     <button type="button" className="sp-line" onClick={open} data-device={d.id}>
-      {d.kind === "plug" ? <PlugIcon /> : <Icon name={symbols[d.kind] ?? "insights"} />}
+      <DeviceIcon kind={d.kind} />
       <span>
         <b>{say(d.name)}</b>
-        <small>{[d.brand, d.room, purpose !== say(d.name) && purpose].filter(Boolean).join(" · ")}</small>
+        <small>{about(d)}</small>
         {trouble && <small className="sp-warn">{since(d)}</small>}
         {partTrouble(d) && <small className="sp-warn">{partTrouble(d)}</small>}
       </span>
@@ -146,15 +154,10 @@ export function DeviceRow({ device: d, open }: { device: HomeDevice; open?: () =
   );
 }
 
-export function AllDevices({ routed = false, onSaved }: {
-  /** The open device is part of the address, so back and a copied link work. */
-  routed?: boolean;
-  onSaved?: (values: Values, configured?: string[]) => void;
-} = {}) {
+/** The devices EMS reads. Costs no request to a device. */
+export function useDevices() {
   const [data, set] = useState<Overview>(),
     [failed, fail] = useState(false),
-    [open, show] = useState(() => routed ? deviceFromHash(window.location.hash) : ""),
-    [saved, notice] = useState(""),
     [revision, again] = useState(0);
   useEffect(() => {
     let active = true;
@@ -176,16 +179,15 @@ export function AllDevices({ routed = false, onSaved }: {
       stop();
     };
   }, [revision]);
-  useEffect(() => {
-    if (!routed) return;
-    const follow = () => show(deviceFromHash(window.location.hash));
-    window.addEventListener("hashchange", follow);
-    window.addEventListener("popstate", follow);
-    return () => {
-      window.removeEventListener("hashchange", follow);
-      window.removeEventListener("popstate", follow);
-    };
-  }, [routed]);
+  const reload = useCallback(() => again((n) => n + 1), []);
+  return { data, failed, reload };
+}
+
+/** Readings only, for someone who cannot open the settings of the home. */
+export function AllDevices() {
+  const { data, failed, reload } = useDevices();
+  const [open, show] = useState(""),
+    [saved, notice] = useState("");
   const last = useRef(""); // the row that gets the focus back
   useEffect(() => {
     if (open) last.current = open;
@@ -196,7 +198,6 @@ export function AllDevices({ routed = false, onSaved }: {
   }, [open]);
   function go(id: string, message = "") {
     notice(message);
-    if (routed) window.location.hash = deviceHash(id);
     show(id);
   }
   if (!data)
@@ -215,10 +216,9 @@ export function AllDevices({ routed = false, onSaved }: {
         manage={!!data.manage && !data.demo}
         back={(message) => {
           go("", message);
-          again((n) => n + 1);
+          reload();
         }}
-        reload={() => again((n) => n + 1)}
-        onSaved={onSaved}
+        reload={reload}
       />
     );
   const small = (d: HomeDevice) => ["plug", "appliance", "meter"].includes(d.kind);
@@ -227,8 +227,7 @@ export function AllDevices({ routed = false, onSaved }: {
     { name: tr("Stekkers en meters", "Plugs and meters"), devices: data.devices.filter(small) },
   ].filter((g) => g.devices.length);
   return (
-    <>
-      <section className="sp sp-flat" aria-label={tr("Alle apparaten", "All devices")} data-testid="all-devices">
+      <section className="sp sp-flat" aria-label={tr("Apparaten", "Devices")} data-testid="all-devices">
         {failed && (
           <p role="status">
             {tr("Bijwerken mislukt. Je ziet de laatste meting.", "Refresh failed. Showing the last reading.")}
@@ -244,11 +243,6 @@ export function AllDevices({ routed = false, onSaved }: {
             ))}
           </div>
         ))}
-        {data.editable && (
-          <button type="button" className="sp-primary" onClick={() => openAddDevice()}>
-            ＋ {tr("Apparaat toevoegen", "Add device")}
-          </button>
-        )}
         {data.appliances_pending && (
           <small>
             {tr(
@@ -258,7 +252,5 @@ export function AllDevices({ routed = false, onSaved }: {
           </small>
         )}
       </section>
-      <DeviceRoles />
-    </>
   );
 }

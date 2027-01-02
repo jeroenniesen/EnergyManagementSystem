@@ -1,21 +1,6 @@
 /** Pure rules of the page of one device. No DOM and no requests. */
 import type { HomeDevice } from "./AllDevices";
 
-const LIST = "manage/settings/devices";
-
-export function deviceHash(id: string): string {
-  return id ? `${LIST}/${encodeURIComponent(id)}` : LIST;
-}
-export function deviceFromHash(hash: string): string {
-  const raw = hash.replace(/^#\/?/, "");
-  if (!raw.startsWith(LIST + "/")) return "";
-  try {
-    return decodeURIComponent(raw.slice(LIST.length + 1));
-  } catch {
-    return "";
-  }
-}
-
 /** The usual choices plus the value that is set now, so a special value never gets lost. */
 export function choices(usual: number[], now: unknown, min = -Infinity, max = Infinity): number[] {
   const value = Number(now);

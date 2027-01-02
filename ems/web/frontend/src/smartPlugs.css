@@ -339,11 +339,126 @@
 .dp-ask {
   padding: 12px 0;
 }
-/* The page of one device has its own title and its own way back. */
-.settings-content-inner:has(.dp) > :is(.settings-section-head, .task-parent) {
-  display: none;
+.dp-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dp-head small {
+  color: var(--muted);
 }
 .sp.dp {
   margin-top: 0;
   padding-top: 0;
+}
+
+/* The switch of a plug: a wide target around a small track. */
+button.ps.ps {
+  flex: none;
+  width: 60px;
+  height: 44px;
+  min-height: 44px;
+  padding: 7px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
+}
+.ps > span {
+  display: block;
+  position: relative;
+  width: 52px;
+  height: 30px;
+  border-radius: 15px;
+  background: #6d8287;
+}
+.ps > span::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.ps[aria-checked="true"] > span {
+  background: #00806a;
+}
+.ps[aria-checked="true"] > span::after {
+  transform: translateX(22px);
+}
+.ps[aria-busy="true"] {
+  opacity: 0.6;
+}
+.ps:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -1px;
+}
+.ps-lock {
+  flex: none;
+  width: 60px;
+  display: grid;
+  place-items: center;
+}
+.ps-lock svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.8;
+}
+.ps-ask {
+  width: min(380px, calc(100vw - 32px));
+  padding: 22px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+}
+.ps-ask::backdrop {
+  background: rgb(10 30 34 / 0.5);
+}
+.ps-ask h3 {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+.ps-ask p {
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+.ps-ask button.ps-yes,
+.ps-ask button {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ps-ask button.ps-yes {
+  background: var(--accent);
+  color: #082821;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ps > span::after {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .ps > span {
+    border: 1px solid;
+  }
+  .ps > span::after {
+    background: ButtonText;
+  }
 }

@@ -1,0 +1,30 @@
+.toast-host {
+  position: fixed;
+  inset: auto 16px calc(18px + env(safe-area-inset-bottom));
+  z-index: 60;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 52px;
+  max-width: 420px;
+  padding: 4px 18px;
+  border-radius: 16px;
+  background: #142b33;
+  color: #fff;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+  pointer-events: auto;
+}
+.toast button {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: #7fe7ca;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

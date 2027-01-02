@@ -90,6 +90,8 @@ def _personal(house: HouseDevices, found: list[dict], now: datetime) -> None:
             d["room"] = room
         if d["kind"] in ("car", "appliance"):
             continue
+        if d["kind"] == "plug":
+            devices.guarded(d, house.choice(d["id"]).get("guard", ""))
         d["alerts"] = {"offline": house.tells(d["id"])}
         if can_be_done(d.get("appliance", "")) and d.get("purpose") == "appliance":
             d["alerts"]["done"] = house.tells(d["id"], "done")
