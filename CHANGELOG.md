@@ -5,6 +5,8 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.51.0] - 2027-01-02
+
 - Add several Home Assistant plugs at once. EMS finds Home Assistant, links it on
   one screen and fills in the name, room and kind of each plug.
 - Adding a charger or an extra energy meter finishes your home layout by itself.
@@ -14,9 +16,6 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 - Notices are one short line in your own language, with one sentence and one
   button after a tap. EMS no longer warns about a meter or battery you do not have.
 - Unlinking Home Assistant asks for confirmation first.
-
-## [0.51.0] - 2027-01-02
-
 - Mac mini owners can rehearse moving EMS to a supervised container, transfer
   their installation during a maintenance window and verify a return to the
   previous installation. The regular upgrade leaves the installation in place.
