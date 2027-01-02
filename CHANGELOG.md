@@ -5,6 +5,8 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.51.1] - 2027-01-02
+
 - Mac mini migration now reads the watchdog installed by v0.51.0. New installations
   generate valid XML. If either LaunchAgent cannot be parsed, the check identifies
   the affected service without printing a traceback.

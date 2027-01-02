@@ -2,7 +2,7 @@
 
 Lees voor softwarebeheer na de migratie ook [Updates en herstel](updates-en-herstel.md).
 
-**Status: proefversie.** De migratie staat los van de gewone Mac-update. De release v0.50.0 bevat de opdrachten hieronder nog niet. Gebruik voor een overdracht een uitgebrachte en beoordeelde versie die deze handleiding, het overdrachtsprogramma en de opstartblokkade in de oorspronkelijke installatie bevat. Een gewone update zet geen installatie over.
+**Status: proefversie.** De migratie staat los van de gewone Mac-update. Gebruik minimaal v0.51.1 voor de correctie van de watchdog. Gebruik voor een overdracht een uitgebrachte en beoordeelde versie die deze handleiding, het overdrachtsprogramma en de opstartblokkade in de oorspronkelijke installatie bevat. Een gewone update zet geen installatie over.
 
 ## Wat verandert er?
 
@@ -50,9 +50,9 @@ De oefening maakt een tijdelijke privékopie. De overdracht verloopt via een lok
 
 ### Als de controle van de LaunchAgents stopt
 
-De standaardwatchdog van v0.51.0 bevatte ongeldig XML-commentaar. Bij een upgrade met de gerepareerde installer krijgt de watchdog geldig XML. De bijgewerkte migratiecontrole herkent ook het exacte oude commentaar in het geheugen. Beide startopdrachten en de omgevingsvariabelen worden nog steeds gecontroleerd. De controle schrijft geen LaunchAgents terug.
+De standaardwatchdog van v0.51.0 bevatte ongeldig XML-commentaar. Bij een upgrade met het installatiescript van v0.51.1 krijgt de watchdog geldig XML. De bijgewerkte migratiecontrole herkent ook het exacte oude commentaar in het geheugen. Beide startopdrachten en de omgevingsvariabelen worden nog steeds gecontroleerd. De controle schrijft geen LaunchAgents terug.
 
-Bij `invalid_service_plist` (EMS) of `invalid_watchdog_plist` (watchdog) kon EMS het betreffende bestand niet lezen als een geldige property list. Laat beide diensten draaien. Controleer lokaal de herkomst en eventuele eigen aanpassingen. Gebruik bij een standaardinstallatie de reguliere upgrade naar de gerepareerde versie en bouw een nieuw image van dezelfde commit. Herhaal `check` en `rehearse` voordat je een overdracht plant. Stop bij een aanhoudende fout. Deel geen plist-inhoud.
+Bij `invalid_service_plist` (EMS) of `invalid_watchdog_plist` (watchdog) kon EMS het betreffende bestand niet lezen als een geldige property list. Laat beide diensten draaien. Controleer lokaal de herkomst en eventuele eigen aanpassingen. Gebruik bij een standaardinstallatie de reguliere upgrade naar v0.51.1 of nieuwer en bouw een nieuw image van dezelfde commit. Herhaal `check` en `rehearse` voordat je een overdracht plant. Stop bij een aanhoudende fout. Deel geen plist-inhoud.
 
 Bij een fout geeft de proef alleen de fase terug. Bij `transfer_permission_denied` controleer je de leesrechten in het gebouwde image. Houd de private umask aan. Bij `transfer_source_mismatch` of `transfer_version_mismatch` vergelijk je de schone bouwmap en bronversie. Bij `transfer_insufficient_space` controleer je de vrije ruimte in Docker. Bij `transfer_integrity` controleer je de kopie. Bij `configuration_identity_or_keys` controleer je de standaardconfiguratie, beheerder en sleutelbestanden lokaal. Bij `observation_mode_setup` of `offline_startup_check` laat je de huidige dienst draaien en onderzoek je eerst de proefkopie. Stuur geen gevoelige bestanden mee.
 
