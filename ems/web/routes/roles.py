@@ -51,6 +51,12 @@ def in_role(roles: Roles | None, uid: str) -> bool:
     return any(c.leading and key in (*c.solar, *c.ev) for c in (stored, roles.config))
 
 
+def assigned(roles: Roles | None, signal: str) -> bool:
+    """Whether EMS reads this signal ("solar" or "ev") through a device role."""
+    config = roles.config if roles is not None else None
+    return bool(config and config.leading and getattr(config, signal))
+
+
 def plug_watts(plugs: Plugs, now: datetime) -> dict[str, float]:
     """Solar and car plugs that answered recently, in the direction of their role."""
     result = {}

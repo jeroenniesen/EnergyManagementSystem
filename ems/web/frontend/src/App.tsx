@@ -7,6 +7,8 @@ import type { GuidePage } from "./HomeGuide";
 import { MyDay, measuredTitle, actionReason } from "./MyDay";
 import { currentFlows } from "./energyFlow";
 import { AcceptInvite } from "./AcceptInvite";
+import { Alerts } from "./Alerts";
+import { alertCopy, type AlertItem } from "./alertCopy";
 import { apiFetch, setUnauthorizedHandler } from "./auth";
 import { BatteryActionWhy } from "./BatteryActionWhy";
 import { type Battery, BatteryChips } from "./BatteryChips";
@@ -36,7 +38,6 @@ import { SalderingCard, salderingEndedFrom, type ExportChange } from "./Salderin
 import { liveWritingChip, showTopbarDataQuality, showTopbarDataSource } from "./topbarChips";
 import {
   CAR_BADGE,
-  CHARGE_BLOCKED_BY_CAP,
   DATA_QUALITY,
   DATA_SOURCE,
   type DeviceHealth,
@@ -170,17 +171,6 @@ export function isUsableChargeNeed(n: unknown): n is ChargeNeed {
   );
 }
 
-// `safe`, `action`, and `ems_doing` are optional structured sub-lines (B-37 / B-09): "is my home
-// safe", "what can I do", and "what EMS is doing". The UI renders each only when present, else
-// falls back to the bare message — so an alert without the fields still renders as before.
-type AlertItem = {
-  key: string;
-  severity: string;
-  message: string;
-  safe?: string;
-  action?: string;
-  ems_doing?: string;
-};
 type AlertsResp = { data_quality: string; alerts: AlertItem[] };
 // The nav restructure (feat/ux-batch-3): five top-level views. Settings/System/Audit are no longer
 // top-level — they are sub-tabs of "manage" (see Manage.tsx + `ManageTab`). "car" is a first-class
@@ -1210,7 +1200,7 @@ export function App() {
       : priceFallbackActive
         ? { text: HOME_ACT.priceFallback, calm: false }
         : topActionable
-          ? { text: topActionable.action || topActionable.message, calm: false }
+          ? { text: alertCopy(topActionable).title, calm: false }
           : { text: HOME_ACT.calm, calm: true };
 
   const confidenceBadge = confidence && (
@@ -1387,64 +1377,28 @@ export function App() {
       <main className="app-main">
 
       {/* Server alerts only while reachable — never above the unreachable banner as "live". */}
-      {!error && visibleAlerts.length > 0 && (
-        <section className="alerts" data-testid="alerts">
-          {/* Sort by severity so a control-blocking issue never sits below a watch-only note. */}
-          {[...visibleAlerts]
-            .sort((a, b) => (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0))
-            .map((a) => (
-              <div
-                key={a.key}
-                className={`alert-item alert-${a.severity}`}
-                data-severity={a.severity}
-                data-testid={`alert-${a.key}`}
-              >
-                <span className="alert-message">
-                  {a.key === "charge_blocked_by_cap" ? CHARGE_BLOCKED_BY_CAP.banner
-                    : a.key === "dry_run_active" && a.severity === "info"
-                    ? tr("Alleen advies. EMS stuurt de batterij niet aan.", "Advice only. EMS is not controlling the battery.") : a.message}
-                </span>
-                {/* B-37 / B-09 structured sub-lines — only for warning/critical. Info-level
-                    notices (watch-only, dry-run) stay one calm line; their reassurance would
-                    otherwise out-shout the hero's "Nothing needed from you." */}
-                {a.severity !== "info" && a.ems_doing && (
-                  <span className="alert-ems-doing" data-testid="alert-ems-doing">
-                    {a.ems_doing}
-                  </span>
-                )}
-                {a.severity !== "info" && a.safe && (
-                  <span className="alert-safe" data-testid="alert-safe">
-                    <Icon name="check" /> {a.safe}
-                  </span>
-                )}
-                {a.severity !== "info" && a.action && (
-                  <span className="alert-action" data-testid="alert-action">
-                    → {a.action}
-                  </span>
-                )}
-              </div>
-            ))}
-        </section>
+      {!error && (
+        <Alerts
+          alerts={visibleAlerts}
+          settings={canManage}
+          operate={canOperate}
+          control={() => { navigate("dashboard"); setControlOpen(true); }}
+          retry={async () => {
+            const r = await apiFetch("/api/alerts?fresh=true").catch(() => null);
+            if (r?.ok) setAlertsData(await r.json());
+          }}
+        />
       )}
 
       {/* B-09 / #73: unreachable EMS uses the same alert-item anatomy (message + failsafe +
           Laatst bekend) — never a bare "Cannot reach EMS API: …" error code. */}
       {error && (
         <section className="alerts" data-testid="error">
-          <div
-            className="alert-item alert-critical"
-            data-severity="critical"
-            data-testid="alert-ems_unreachable"
-            title={error}
-          >
-            <span className="alert-message">{EMS_UNREACHABLE.message}</span>
-            <span className="alert-ems-doing" data-testid="alert-ems-doing">
-              {EMS_UNREACHABLE.ems_doing}
-            </span>
-            <span className="alert-action" data-testid="alert-laatst-bekend">
-              {formatLaatstBekend(lastReachableAt)}
-            </span>
-          </div>
+          <details className="alert-line alert-critical" data-severity="critical" data-testid="alert-ems_unreachable" title={error}>
+            <summary>{EMS_UNREACHABLE.message}</summary>
+            <p data-testid="alert-ems-doing">{EMS_UNREACHABLE.ems_doing}</p>
+            <p data-testid="alert-laatst-bekend">{formatLaatstBekend(lastReachableAt)}</p>
+          </details>
         </section>
       )}
 
@@ -1677,7 +1631,8 @@ export function App() {
           alertsForSource={(key) => {
             const hit = pickDeviceHealthAlert(key, alertsData?.alerts);
             if (!hit) return null;
-            return { message: hit.message, ems_doing: hit.ems_doing, action: hit.action };
+            const copy = alertCopy(hit);
+            return { message: copy.title, ems_doing: copy.text };
           }}
         />
       )}

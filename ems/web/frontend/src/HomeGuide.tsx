@@ -102,7 +102,7 @@ export default function HomeGuide({report,page,change,car,grid,battery,solar,soc
   };
   const time=(date:Date)=>date.toLocaleString(locale(),{weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:zone});
   const last=morning ? confirmedTrips(car?.parallel,new Set([homeDate(now,zone)]),zone,now)[0] : null;
-  const meter=<Row icon="grid" title={tr("Netmeter","Grid meter")} detail={grid==null ? tr("Geen actuele meting","No recent reading") :
+  const meter=<Row icon="grid" title={tr("Slimme meter","Smart meter")} detail={grid==null ? tr("Geen actuele meting","No recent reading") :
     (grid>0 ? tr("Teruglevering","Export") : tr("Afname","Import"))+" · "+power(Math.abs(grid))}/>;
   const pack=<Row icon="battery-level" title={tr("Thuisaccu","Home battery")} detail={battery==null ? tr("Geen actuele meting","No recent reading") :
     (soc!=null ? batteryPercent(soc)+" · " : "")+(battery>50 ? tr("Laadt","Charging") : battery< -50 ? tr("Levert stroom","Supplying power") : tr("In rust","Idle"))+" · "+power(Math.abs(battery))}/>;
@@ -125,7 +125,7 @@ export default function HomeGuide({report,page,change,car,grid,battery,solar,soc
         {page==="start" && <>{meter}{pack}{trip}
           {issue || waiting || fix ? next("help",tr("Bekijk wat je kunt doen","See what to do")) : next("roles",names.roles)}</>}
         {page==="roles" && <>
-          <Row icon="grid" title={tr("Netmeter","Grid meter")} detail={tr("Meet wat je koopt en teruglevert.","Measures what you buy and export.")}/>
+          <Row icon="grid" title={tr("Slimme meter","Smart meter")} detail={tr("Meet wat je koopt en teruglevert.","Measures what you buy and export.")}/>
           <Row icon="battery-level" title={tr("Thuisaccu","Home battery")} detail={dryRun ? tr("EMS kijkt alleen mee.","EMS is observing only.") : manual ?
             tr("Je eigen instelling heeft voorrang.","Your override takes priority.") : tr("EMS plant wanneer de accu laadt en stroom levert.","EMS plans when to charge and supply power.")}/>
           {car && <Row icon="car" title={tr("Auto","Car")} detail={(tibber ? tr("Je beheert de laadtijden bij Tibber. ","Manage charging times in Tibber. ") : "")+

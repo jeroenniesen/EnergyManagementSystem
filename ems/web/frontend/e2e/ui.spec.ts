@@ -4436,18 +4436,17 @@ test.describe("EMS dashboard", () => {
     });
     await page.goto("/");
     const alert = page.getByTestId("alert-solar_stale");
-    await expect(alert).toContainText("Solar meter delayed");
-    await expect(alert.getByTestId("alert-ems-doing")).toContainText("keeps controlling");
-    await expect(alert.getByTestId("alert-safe")).toContainText(
-      "only affects solar accounting",
-    );
-    await expect(alert.getByTestId("alert-action")).toContainText("Nothing needed");
-    // Info-level stays ONE calm line — no structured sub-lines.
+    // One line for all of them, one line each after a tap, one sentence after the next.
+    await expect(alert).toBeHidden();
+    await page.getByText("2 meldingen").click();
+    await expect(alert).toContainText("Zonnemeter reageert niet");
+    await expect(alert.getByTestId("alert-text")).toBeHidden();
+    await alert.getByText("Zonnemeter reageert niet").click();
+    await expect(alert.getByTestId("alert-text")).toBeVisible();
+    await expect(alert.getByRole("button", { name: "Opnieuw proberen" })).toBeVisible();
+    await expect(alert).not.toContainText("Solar meter");
     const bare = page.getByTestId("alert-bare_note");
-    await expect(bare).toContainText("A plain note with no extra fields.");
-    await expect(bare.getByTestId("alert-safe")).toHaveCount(0);
-    await expect(bare.getByTestId("alert-action")).toHaveCount(0);
-    await expect(bare.getByTestId("alert-ems-doing")).toHaveCount(0);
+    await expect(bare).toHaveText("A plain note with no extra fields.");
     dashboardMock.assertRequested();
   });
 
@@ -4465,17 +4464,17 @@ test.describe("EMS dashboard", () => {
       );
       await page.goto("/");
       const alert = page.getByTestId("alert-solar_stale");
-      await expect(alert).toContainText("Solar meter delayed");
-      await expect(alert.getByTestId("alert-ems-doing")).toContainText("keeps controlling");
-      await expect(alert.getByTestId("alert-safe")).toContainText(
-        "only affects solar accounting",
-      );
-      await expect(alert.getByTestId("alert-action")).toContainText("Nothing needed");
+      // One line for all of them, one line each after a tap, one sentence after the next.
+      await expect(alert).toBeHidden();
+      await page.getByText("2 meldingen").click();
+      await expect(alert).toContainText("Zonnemeter reageert niet");
+      await expect(alert.getByTestId("alert-text")).toBeHidden();
+      await alert.getByText("Zonnemeter reageert niet").click();
+      await expect(alert.getByTestId("alert-text")).toBeVisible();
+      await expect(alert.getByRole("button", { name: "Opnieuw proberen" })).toBeVisible();
+      await expect(alert).not.toContainText("Solar meter");
       const bare = page.getByTestId("alert-bare_note");
-      await expect(bare).toContainText("A plain note with no extra fields.");
-      await expect(bare.getByTestId("alert-safe")).toHaveCount(0);
-      await expect(bare.getByTestId("alert-action")).toHaveCount(0);
-      await expect(bare.getByTestId("alert-ems-doing")).toHaveCount(0);
+      await expect(bare).toHaveText("A plain note with no extra fields.");
       dashboardMock.assertRequested();
       alertsMock.assertRequested();
     });

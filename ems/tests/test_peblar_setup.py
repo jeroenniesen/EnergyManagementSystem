@@ -170,6 +170,7 @@ def test_house_preview_needs_confirmation_and_fresh_identity(live, payloads):
         assert c.post(PATH, json=pair).is_success
         result = c.get(HOUSE).json()
         assert result["draft"] and result["active"] == home["active"]
+        assert not result["draft_auto"]  # paired on the layout page, so the resident confirms it
         (car,) = [n for n in result["layout"]["nodes"] if n["kind"] == "charger"]
         assert car["phase"] == "L123" and not car["limits"]
         assert car["source"] == data["primary"]
@@ -223,14 +224,22 @@ def test_house_meter_fresh_pair_and_discard(live, monkeypatch):
         assert c.post(HOUSE, json=preview).json()["watts"] == 0
         pair = dict(preview, action="meter_pair", source=source)
         assert c.post(HOUSE, json=dict(pair, source="other")).status_code == 409
-        assert c.post(HOUSE, json=pair).is_success
+        assert c.post(HOUSE, json=dict(pair, auto=True)).is_success
         result = c.get(HOUSE).json()
         assert result["draft"] and result["layout"]["nodes"][-1]["source"] == source
+        assert result["draft_auto"]  # EMS made it, so EMS may finish it
         assert c.post(HOUSE, json=dict(pair, revision=result["revision"])).status_code == 409
         discarded = c.post(
             HOUSE, json=dict(action="discard", revision=result["revision"], layout=result["layout"])
         )
         assert discarded.is_success and source not in c.get(HOUSE).text
+        # A meter added to a layout the resident is working on does not make it EMS's own.
+        mine = c.get(HOUSE).json()
+        drafted = c.post(HOUSE, json=dict(
+            action="draft", revision=mine["revision"], layout=mine["layout"])).json()
+        assert c.post(HOUSE, json=dict(pair, auto=True, revision=drafted["revision"])).is_success
+        result = c.get(HOUSE).json()
+        assert result["draft"] and not result["draft_auto"]
 
 
 def test_house_tower_preview_validates_address_and_preserves_settings(live, monkeypatch):

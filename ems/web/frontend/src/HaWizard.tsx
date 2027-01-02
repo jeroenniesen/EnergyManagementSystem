@@ -19,15 +19,13 @@ type Props = {
   values: SettingsValues;
   canOperate?: boolean;
   onSaved?: () => void;
-  /** Set by the add-device route, which shows its own last screen. */
-  onDone?: () => void;
 };
 
 /**
  * Settings → Appliances: step-by-step Home Assistant link (#263).
  * Owns its own POSTs (consumers.ha.* are hidden from the generic schema list).
  */
-export function HaWizard({ values, canOperate = true, onSaved, onDone }: Props) {
+export function HaWizard({ values, canOperate = true, onSaved }: Props) {
   const connected = Boolean(values["consumers.ha.token.__set"]);
   const storedUrl = String(values["consumers.ha.url"] || "");
   const enabled = Boolean(values["consumers.ha.enabled"]);
@@ -39,6 +37,7 @@ export function HaWizard({ values, canOperate = true, onSaved, onDone }: Props) 
   const [urlHint, setUrlHint] = useState<string | null>(null);
   const [httpWarn, setHttpWarn] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [leaving, askLeave] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [probe, setProbe] = useState<HaProbeResult | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -158,10 +157,6 @@ export function HaWizard({ values, canOperate = true, onSaved, onDone }: Props) 
         setError(tr("Opslaan is niet gelukt. Controleer de velden en probeer opnieuw.", "Couldn’t save the Home Assistant link. Check the fields and try again."));
         return;
       }
-      if (onDone) {
-        onDone();
-        return;
-      }
       setStep("done");
       setStatusMsg(tr("Opgeslagen. Start EMS opnieuw om Home Assistant te gebruiken.", "Saved. Restart EMS to start using Home Assistant."));
       onSaved?.();
@@ -173,6 +168,7 @@ export function HaWizard({ values, canOperate = true, onSaved, onDone }: Props) 
   }
 
   async function disconnect() {
+    askLeave(false);
     if (!canOperate) return;
     setBusy(true);
     setError(null);
@@ -221,7 +217,17 @@ export function HaWizard({ values, canOperate = true, onSaved, onDone }: Props) 
             <strong>{enabled ? tr("Verbonden", "Connected") : tr("Token bewaard (uit)", "Token saved (disabled)")}</strong>
             {storedUrl ? <> · {storedUrl}</> : null}
           </p>
+          {leaving && <p role="alert">{tr("EMS krijgt dan geen metingen meer van je stekkers via Home Assistant.", "EMS then gets no more readings from your plugs through Home Assistant.")}</p>}
           <div className="ha-wizard-actions">
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={!canOperate || busy}
+              onClick={() => void runTest()}
+              data-testid="ha-wizard-choose"
+            >
+              {busy ? tr("Even geduld…", "One moment…") : tr("Apparaten kiezen", "Choose appliances")}
+            </button>
             <button
               type="button"
               className="btn-ghost"
@@ -235,11 +241,12 @@ export function HaWizard({ values, canOperate = true, onSaved, onDone }: Props) 
               type="button"
               className="btn-ghost"
               disabled={!canOperate || busy}
-              onClick={() => void disconnect()}
+              onClick={() => (leaving ? void disconnect() : askLeave(true))}
               data-testid="ha-wizard-disconnect"
             >
-              {tr("Ontkoppelen", "Disconnect")}
+              {leaving ? tr("Ja, ontkoppelen", "Yes, disconnect") : tr("Ontkoppelen", "Disconnect")}
             </button>
+            {leaving && <button type="button" className="btn-ghost" onClick={() => askLeave(false)}>{tr("Annuleren", "Cancel")}</button>}
           </div>
         </div>
       )}

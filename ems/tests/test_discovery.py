@@ -106,9 +106,19 @@ def test_plugs_are_only_found_when_asked_for():
             discovery.SHELLY_MDNS: [
                 SimpleNamespace(ipv4="192.168.1.61", txt={"gen": "3", "app": "PlugSG3"}),
                 SimpleNamespace(ipv4="192.168.1.62", txt={"gen": "1"})],
+            # The address it announces itself is ignored: a token is sent there later.
+            discovery.HA_MDNS: [
+                SimpleNamespace(ipv4="192.168.1.70", port=8123,
+                                txt={"internal_url": "http://elsewhere.example"}),
+                SimpleNamespace(ipv4="192.168.1.71", port=8123,
+                                txt={"internal_url": "https://home.example"}),
+                SimpleNamespace(ipv4="8.8.8.8", port=8123, txt={})],
         }.get(service, [])
 
     assert asyncio.run(discover([], browse=browse))["devices"] == []
     found = asyncio.run(discover([], browse=browse, plugs=True))["devices"]
     assert [(d["kind"], d["brand"], d["ip"]) for d in found] == [
-        ("plug", "HomeWizard", "192.168.1.60"), ("plug", "Shelly", "192.168.1.61")]
+        ("plug", "HomeWizard", "192.168.1.60"), ("plug", "Shelly", "192.168.1.61"),
+        ("ha", "Home Assistant", "192.168.1.70"), ("ha", "Home Assistant", "192.168.1.71")]
+    assert [d["detail"] for d in found[-2:]] == [
+        "http://192.168.1.70:8123", "https://192.168.1.71:8123"]

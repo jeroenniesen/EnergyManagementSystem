@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
-import { HaWizard } from "./HaWizard";
 import type { Snapshot } from "./HouseSettings";
 import { PlugIcon, PlugList, lastReading } from "./SmartPlugs";
 import {
-  backFromAddDevice, candidates, privateAddress, roleSettings, selectable, splitAddresses, waitsForRestart,
+  backFromAddDevice, candidates, guessKind, privateAddress, roleSettings, selectable, splitAddresses, waitsFor, waitsForRestart,
   type Candidate, type DeviceType,
 } from "./addDeviceFlow";
 import { apiFetch } from "./auth";
+import { probeErrorMessage, tokenCreateUrl, validateHaUrlClient, type HaProbeResult } from "./haWizardHelpers";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { watts } from "./power";
@@ -19,8 +19,12 @@ type Values = Record<string, string | number | boolean>;
 type PlugOption = {
   id: string; name: string; ip?: string; used: boolean; usable: boolean;
   watts: number | null; kwh: number | null;
-  detail?: string; other?: boolean; old?: boolean;
+  detail?: string; room?: string; other?: boolean; old?: boolean;
 };
+/** One plug from Home Assistant on its way in. Everything is filled in and can be changed. */
+type Item = { option: PlugOption; name: string; kind: string; failed: string };
+/** What an energy meter measures right now, to tell two meters apart. */
+type Live = { watts: number; source: string; used: string };
 type Platform = "homewizard" | "shelly" | "matter" | "ha";
 type PlugData = {
   editable: boolean;
@@ -35,7 +39,7 @@ type Reading =
   | { type: "battery"; towers: Tower[]; total: number | null }
   | { type: "plug"; watts: number | null; kwh: number | null; since?: string }
   | { type: "charger"; watts: number; proof: string; ev: boolean };
-type Step = "find" | "missing" | "choose" | "access" | "check" | "fit" | "done" | "restart";
+type Step = "find" | "missing" | "link" | "pick" | "batch" | "choose" | "access" | "check" | "fit" | "done" | "restart";
 type Me = { restart_pending?: boolean; restart_available?: { available: boolean } };
 
 class Refusal extends Error {
@@ -92,7 +96,7 @@ function tips(type: DeviceType): string[] {
 }
 function explain(error: unknown, type?: DeviceType): string {
   const { status = 0, code = "" } = error instanceof Refusal ? error : {};
-  if (status === 403)
+  if (status === 403 && code !== "managed")
     return tr("Apparaten toevoegen kan alleen thuis, aangemeld als beheerder.", "You can only add devices at home, signed in as an administrator.");
   if (code === "wrong_password") return tr("Dit wachtwoord klopt niet.", "That password is not correct.");
   if (code === "no_measurements") return tr("Deze stekker meet geen stroomverbruik.", "This plug does not measure energy.");
@@ -100,6 +104,12 @@ function explain(error: unknown, type?: DeviceType): string {
     return tr("Dit apparaat staat al in EMS.", "This device is already in EMS.");
   if (code === "expired" || code === "connection_changed" || code === "layout_changed" || code === "review_changed")
     return tr("Er is intussen iets veranderd. Zoek het apparaat opnieuw.", "Something changed in the meantime. Search for the device again.");
+  if (code === "access_denied")
+    return tr("Deze code werkt niet meer. Maak een nieuwe aan.", "This code no longer works. Create a new one.");
+  if (type === "ha" && status !== 429 && status !== 409)
+    return tr("Home Assistant reageert niet. Staat hij aan?", "Home Assistant does not respond. Is it switched on?");
+  if (code === "managed")
+    return tr("Je laadpaal is al op een andere manier aan EMS gekoppeld.", "Your charger is already linked to EMS in another way.");
   if (code === "check_existing_meters")
     return tr("EMS kan een van je andere meters niet bereiken. Controleer of die aan staat en probeer opnieuw.", "EMS cannot reach one of your other meters. Check that it is on and try again.");
   if (status === 429 || status === 409)
@@ -109,6 +119,21 @@ function explain(error: unknown, type?: DeviceType): string {
   if (code === "charger_fault")
     return tr("De laadpaal meldt een storing. Los die eerst op.", "The charger reports a fault. Fix that first.");
   return tr("EMS krijgt geen antwoord van dit apparaat. Controleer of het aan staat en probeer opnieuw.", "EMS gets no answer from this device. Check that it is on and try again.");
+}
+
+const linkedHub = (values?: Values) => !!values?.["consumers.ha.token.__set"] && !!values["consumers.ha.enabled"];
+/** Below zero is delivered power. A few watts is only noise. */
+const delivers = (w: number) => w <= -10;
+/** EMS handles one plug at a time and allows a limited number per minute. */
+async function patient<T>(work: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await work();
+    } catch (e) {
+      if (!(e instanceof Refusal && (e.status === 429 || (e.status === 503 && tries < 3))) || tries > 20) throw e;
+      await pause(e.status === 429 ? 3000 : 1000);
+    }
+  }
 }
 
 function Mark({ type }: { type: DeviceType }) {
@@ -134,7 +159,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
   const [access, ask] = useState<"button" | "password" | "code" | "late">();
   const [secret, type_] = useState("");
   const [observe, consent] = useState<boolean>();
-  const [role, setRole] = useState<"" | "solar" | "car" | "other">("");
+  const [role, setRole] = useState<"" | "solar" | "car" | "heat" | "other">("");
   const [name, setName] = useState("");
   const [kind, setKind] = useState("");
   const [types, setTypes] = useState(true);
@@ -145,9 +170,17 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
   const [note, tell] = useState("");
   const [stopped, watching] = useState(false);
   const [title, call_] = useState("");
+  const [plural, many] = useState(false);
   const [values, setValues] = useState<Values>();
   const [me, setMe] = useState<Me>({});
   const [restart, setRestart] = useState<"" | "busy" | "manual" | "late">("");
+  const [hub, setHub] = useState<PlugOption[] | "silent">();
+  const [picked, tick] = useState<string[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
+  const [saved, count] = useState(0);
+  const [twins, setTwins] = useState<"" | "no" | "yes">("");
+  const [live, meter] = useState<Record<string, Live>>({});
+  const [url, setUrl] = useState("");
   const alive = useRef(true);
   const attempt = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -165,11 +198,23 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
     setPlugs(usage);
     if (settings) setValues(settings.values);
     setMe(who);
-    return snapshot;
+    return { ...snapshot, hub: usage?.editable && linkedHub(settings?.values) };
+  }
+  /** The plugs Home Assistant knows. No search on the network. */
+  async function loadHub(): Promise<PlugOption[]> {
+    try {
+      const { options: list_ } = await plugs<{ options: PlugOption[] }>({ action: "discover", platform: "ha" });
+      if (alive.current) setHub(list_);
+      return list_;
+    } catch (e) {
+      // A list that is on screen stays when refreshing it fails.
+      if (alive.current) setHub((now) => (Array.isArray(now) ? now : "silent"));
+      throw e;
+    }
   }
   async function find(first = false) {
     attempt.current++;
-    if (!first) void load().catch(() => undefined);
+    if (!first) void load().then((s) => { if ("hub" in s && s.hub) return loadHub(); }).catch(() => undefined);
     go("find");
     fail("");
     list(undefined);
@@ -199,7 +244,14 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
     alive.current = true;
     void load()
       // Search by itself on a real installation. The sample home first asks.
-      .then((s) => { if (alive.current && s.commissioning) void find(true); })
+      .then((s) => {
+        if (!alive.current) return;
+        if (s.commissioning) void find(true);
+        if ("hub" in s && s.hub) void loadHub().catch(() => undefined);
+        // EMS added a device earlier but could not finish its own layout then.
+        if (!unsaved && s.draft && s.draft_auto && s.report.issues.every((i) => i.code === "missing"))
+          void house({ action: "activate", revision: s.revision, layout: s.layout }).then(load).catch(() => undefined);
+      })
       .catch((e) => { if (alive.current) fail(explain(e)); });
     return () => {
       alive.current = false;
@@ -210,6 +262,22 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
     if (moved.current) heading.current?.focus();
     moved.current = true;
   }, [step]);
+
+  const meters = step === "find" ? (found ?? []).filter((c) => c.type === "kwh" && !c.used && !c.localApi).map((c) => c.ips[0]).join() : "";
+  useEffect(() => {
+    if (!meters) return;
+    let on = true;
+    void (async () => {
+      // Long enough to switch a heat pump on and see which meter follows.
+      for (let round = 0; on && round < 60; round++) {
+        if (document.visibilityState !== "hidden")
+          await Promise.all(meters.split(",").map((ip) => house<Live>({ action: "device_check", kind: "kwh", ip })
+            .then((m) => { if (on) meter((all) => ({ ...all, [ip]: m })); }).catch(() => undefined)));
+        await pause(5000);
+      }
+    })();
+    return () => { on = false; };
+  }, [meters]);
 
   function reset() {
     attempt.current++;
@@ -228,6 +296,10 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
     watching(false);
     offer([]);
     setPlug("");
+    tick([]);
+    setItems([]);
+    count(0);
+    setTwins("");
   }
   /** Run one request and turn a refusal into a sentence. */
   async function run(work: () => Promise<void>, t = type) {
@@ -241,7 +313,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
       if (alive.current) wait(false);
     }
   }
-  const meterReady = home?.power?.grid != null;
+  const meterReady = !!home?.commissioning && home.power?.grid != null;
   /** The layout only fits once the devices added just now give readings. */
   const restartFirst = !!me.restart_pending && waitsForRestart(values ?? {}, home?.power);
   const restartNote = () => tr(
@@ -253,7 +325,8 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
     reset();
     choose(c);
     pick(c.type);
-    if (c.type === "charger") {
+    if (c.type === "ha") void openHub(c.url);
+    else if (c.type === "charger") {
       if (home?.peblar?.ip || home?.peblar?.source === "environment") {
         fail(tr("Er is al een laadpaal gekoppeld. Beheer die bij Indeling en apparaten.", "A charger is already linked. Manage it under Layout and devices."));
       } else if (!meterReady) fail(needsMeter());
@@ -285,12 +358,14 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
         const m = await house<{ source: string; watts: number; used: string }>({ action: "device_check", kind: c.type, ip: c.ips[0] });
         if (m.used) throw new Refusal(409, "already_used");
         read(c.type === "p1" ? { type: "p1", watts: m.watts } : { type: "kwh", watts: m.watts, source: m.source });
+        if (c.type === "kwh" && delivers(m.watts) && !values?.["meters.solar_ip"]) setRole("solar");
       }
       go("check");
     }, c.type);
   }
   function findPlug(p: Platform, ip = "") {
     via(p);
+    if (p === "ha") return openHub();
     return run(async () => {
       const r = await plugs<{ options: PlugOption[] }>({ action: "discover", platform: p });
       const match = ip ? r.options.filter((o) => o.ip === ip) : r.options;
@@ -378,15 +453,15 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
       }
       if (type === "charger" && reading?.type === "charger") {
         await call("/api/settings/house/peblar", {
-          action: "pair", proof: reading.proof, same_meter: same, balance: false,
+          action: "pair", proof: reading.proof, same_meter: same, balance: false, auto: true,
           house_revision: home?.revision, revision: home?.peblar?.revision ?? 0,
           ip: chosen?.ips[0], token: secret.trim(), observe: observe === true,
         });
         type_("");
         return place("charger");
       }
-      if (reading?.type === "kwh" && role === "other") {
-        await house({ action: "meter_pair", ip: chosen?.ips[0], source: reading.source, name: name.trim(), parent: "grid", revision: home?.revision });
+      if (reading?.type === "kwh" && other) {
+        await house({ action: "meter_pair", auto: true, ip: chosen?.ips[0], source: reading.source, name: name.trim(), parent: "grid", revision: home?.revision });
         return place(reading.source);
       }
       const target = reading?.type === "kwh" ? (role as "solar" | "car") : (type as "p1" | "battery");
@@ -410,15 +485,24 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
     } catch {
       return finish(label, pending);
     }
-    // The resident was still editing the layout. Confirming it here would confirm those edits too.
-    if (home?.draft) return finish(label, pending);
     if (!now.draft) return finish(label);
+    // The resident was still editing the layout. Confirming it here would confirm those edits too.
+    if (!now.draft_auto) return finish(label, pending);
     const layout = below
       ? { ...now.layout, nodes: now.layout.nodes.map((n) => (n.source === source || n.witness === source ? { ...n, parent: below } : n)) }
       : now.layout;
     try {
-      await house({ action: "activate", revision: now.revision, layout });
-      return finish(label);
+      for (let tries = 1; ; tries++) {
+        try {
+          // EMS reads every meter again for this. One that is briefly silent gets another chance.
+          await house({ action: "activate", revision: now.revision, layout });
+          return finish(label);
+        } catch (e) {
+          if (!(e instanceof Refusal && e.code === "incomplete") || tries === 3
+            || now.report.issues.some((i) => i.code !== "missing")) throw e;
+          await pause(2500);
+        }
+      }
     } catch {
       const others = now.layout.nodes.some((n) => n.kind === "meter" && n.source !== source && n.witness !== source);
       if (!below && others && now.report.issues.some((i) => i.code === "overlap")) {
@@ -429,7 +513,10 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
       return finish(label, pending);
     }
   }
-  async function finish(label: string, message = "") {
+  async function finish(label: string, message = "", n = 1) {
+    many(n > 1);
+    // The list stays as it was found, so the next device needs no new search.
+    if (chosen && chosen.type !== "ha") list((all) => all?.map((c) => (c === chosen ? { ...c, used: true } : c)));
     window.dispatchEvent(new Event("ems-plugs-updated"));
     window.dispatchEvent(new Event("ems:restart-needed"));
     call_(label);
@@ -437,6 +524,88 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
     go("done");
     await load().catch(() => undefined);
   }
+  const other = role === "other" || role === "heat";
+
+  function openHub(address = "") {
+    if (!plugData?.editable) return void fail(needsMeter());
+    setUrl(address || url || String(values?.["consumers.ha.url"] || "") || "http://homeassistant.local:8123");
+    pick("ha");
+    via("ha");
+    if (!linkedHub(values)) return void go("link");
+    return run(async () => {
+      try {
+        if (!Array.isArray(hub)) await loadHub();
+      } catch (e) {
+        if (e instanceof Refusal && e.code === "access_denied") go("link");
+        throw e;
+      }
+      go("pick");
+    }, "ha");
+  }
+  function linkHub() {
+    return run(async () => {
+      const address = validateHaUrlClient(url);
+      if (!address.ok) return fail(address.error ?? "");
+      const r = await call<HaProbeResult>("/api/consumers/ha/test-connection", { url: address.normalized, token: secret.trim() });
+      if (!r.ok) return fail(probeErrorMessage(r));
+      await call("/api/settings", {
+        "consumers.ha.url": r.url || address.normalized, "consumers.ha.token": secret.trim(), "consumers.ha.enabled": true,
+      });
+      type_("");
+      await load();
+      await loadHub();
+      go("pick");
+    }, "ha");
+  }
+  function review() {
+    if (!Array.isArray(hub)) return;
+    setItems(hub.filter((o) => picked.includes(o.id)).map((option) => ({
+      option, name: option.name.slice(0, 40), kind: guessKind(option.name), failed: "" })));
+    setTwins("");
+    fail("");
+    go("batch");
+  }
+  /** Save one by one. What fails stays on screen, the rest is in. */
+  function addAll() {
+    return run(async () => {
+      let done = saved;
+      const left: Item[] = [];
+      for (const item of items) {
+        try {
+          await patient(() => plugs({ action: "check", platform: "ha", id: item.option.id }));
+          await patient(() => plugs({
+            action: "save", platform: "ha", id: item.option.id, name: item.name.trim(), room: item.option.room ?? "",
+            kind: item.kind === "solar" || item.kind === "car" ? "other" : item.kind,
+            purpose: item.kind === "solar" || item.kind === "car" ? item.kind : "appliance",
+          }));
+          done++;
+          setHub((all) => (Array.isArray(all) ? all.map((o) => (o.id === item.option.id ? { ...o, used: true } : o)) : all));
+        } catch (e) {
+          if (!alive.current) return;
+          // The list is only kept for ten minutes. Start over with a new one.
+          if (e instanceof Refusal && e.code === "expired") {
+            tick([]);
+            setItems([]);
+            count(0);
+            window.dispatchEvent(new Event("ems-plugs-updated"));
+            setHub("silent");
+            go("find");
+            await loadHub();
+            go("pick");
+            return fail(tr("Dit duurde te lang. Kies je stekkers opnieuw.", "This took too long. Choose your plugs again."));
+          }
+          left.push({ ...item, failed: e instanceof Refusal && e.code === "duplicate"
+            ? tr("Staat al in EMS", "Already in EMS") : tr("Reageert niet", "Does not respond") });
+        }
+      }
+      count(done);
+      if (!left.length) return addedPlugs(done);
+      setItems(left);
+    }, "ha");
+  }
+  const addedPlugs = (n: number) => finish(
+    n === 1 ? (items.find((i) => !i.failed) ?? items[0])?.name.trim() || typeName("plug") : `${n} ${tr("stekkers", "plugs")}`, "", n);
+
   const leave = () => { window.location.hash = backFromAddDevice(); };
 
   async function reboot() {
@@ -475,10 +644,54 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
       {tr("Mijn apparaat staat er niet bij", "My device is not in the list")} ›
     </button>
   );
-  const stage = { find: 0, missing: 0, choose: 0, access: 1, check: 2, fit: 2, done: 3, restart: 3 }[step];
-  const mixed = reading?.type === "plug" && [...(plugData?.devices ?? []), ...(plugData?.others ?? [])].some(
+  const stage = { find: 0, missing: 0, choose: 0, pick: 0, link: 1, access: 1, check: 2, batch: 2, fit: 2, done: 3, restart: 3 }[step];
+  const mixed = (reading?.type === "plug" || step === "batch") && [...(plugData?.devices ?? []), ...(plugData?.others ?? [])].some(
     // Only Matter and Home Assistant can show a plug that is also linked directly.
     (d) => d.platform !== platform && [d.platform, platform].some((p) => p === "matter" || p === "ha"));
+
+  const plugsHere = Array.isArray(hub) ? hub.filter((o) => !o.other && !o.used && o.usable) : [];
+  const now = {
+    measuring: meterReady, meter: !!values?.["connection.use_live_devices"] && !!values["meters.p1_ip"],
+    restart: !!me.restart_pending && (!meterReady || restartFirst), plugs: !!plugData?.editable,
+  };
+  const hold = (c: Candidate) => waitsFor(c.type, now);
+  const hubLinked = linkedHub(values);
+  // Plugs from Home Assistant are one line, whether the network search finds it or not.
+  const open_ = [
+    ...(found ?? []).filter((c) => !c.used && !(c.type === "ha" && hubLinked)),
+    ...(found && hubLinked && hub && (hub === "silent" || plugsHere.length)
+      ? [{ type: "ha", ips: [], brand: "Home Assistant", model: "", used: false, localApi: false } as Candidate] : []),
+  ];
+  const same0 = open_.filter((c) => c.type === "kwh" && Math.round(live[c.ips[0]]?.watts ?? NaN) === 0).length > 1;
+  const rows = (w: ReturnType<typeof hold>) => open_.filter((c) => hold(c) === w).map(row);
+  function row(c: Candidate) {
+    const reading_ = c.type === "kwh" ? live[c.ips[0]] : undefined;
+    const title_ = c.type !== "ha" ? typeName(c.type) : !hubLinked || hub === "silent" ? "Home Assistant"
+      : `${plugsHere.length} ${plugsHere.length === 1 ? tr("stekker", "plug") : tr("stekkers", "plugs")}`;
+    const about = c.type === "ha"
+      ? (!hubLinked ? tr("Gevonden, nog niet gekoppeld", "Found, not linked yet") : hub === "silent" ? tr("Reageert niet", "Does not respond") : tr("Via Home Assistant", "Through Home Assistant"))
+      : c.type === "charger" ? "Peblar Business"
+      : [`${c.brand} ${c.model}`.trim(), c.ips.length > 1 && `${c.ips.length} ${tr("torens", "towers")}`,
+        c.type === "p1" && !c.used && !now.meter && tr("begin hiermee", "start here"),
+        reading_ && delivers(reading_.watts) && !values?.["meters.solar_ip"] && tr("waarschijnlijk zonnepanelen", "probably solar panels"),
+        same0 && reading_ && reading_.source.slice(-4).toUpperCase()].filter(Boolean).join(" · ");
+    return (
+      <button type="button" className="sp-line" key={c.type + c.ips[0]} disabled={!selectable(c) || !!hold(c)} onClick={() => start(c)}>
+        <Mark type={c.type} />
+        <span>
+          <b>{title_}</b>
+          <small>{about}</small>
+          {c.localApi && (
+            <small className="sp-warn">{tr("Zet 'Lokale API' aan in de HomeWizard-app, bij de instellingen van deze meter. Zoek daarna opnieuw.", "Turn on 'Local API' in the HomeWizard app, in this meter's settings. Then search again.")}</small>
+          )}
+        </span>
+        {reading_ && !c.used && (
+          <small className="add-live">{delivers(reading_.watts) ? `${tr("Levert", "Delivers")} ${watts(-reading_.watts)}` : watts(reading_.watts)}</small>
+        )}
+        {c.used ? <span className="add-in" aria-hidden="true">✓</span> : !c.localApi && !hold(c) && <Icon name="next" />}
+      </button>
+    );
+  }
 
   if (!home?.editable)
     return (
@@ -519,22 +732,24 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
             )}
             {searching && <p role="status" className="add-search">{tr("EMS zoekt op je thuisnetwerk. Dit duurt ongeveer tien seconden.", "EMS is searching your home network. This takes about ten seconds.")}</p>}
             {!searching && !found && primary(tr("Zoek apparaten", "Search for devices"), () => void find())}
-            {found && !found.some((c) => !c.used) && (
-              <p role="status">{tr("Geen nieuwe apparaten gevonden.", "No new devices found.")}</p>
-            )}
-            {found?.map((c) => (
-              <button type="button" className="sp-line" key={c.type + c.ips[0]} disabled={!selectable(c)} onClick={() => start(c)}>
-                <Mark type={c.type} />
-                <span>
-                  <b>{typeName(c.type)}</b>
-                  <small>{c.type === "charger" ? "Peblar Business" : `${c.brand} ${c.model}`}{c.ips.length > 1 && ` · ${c.ips.length} ${tr("torens", "towers")}`}</small>
-                  {c.localApi && (
-                    <small className="sp-warn">{tr("Zet 'Lokale API' aan in de HomeWizard-app, bij de instellingen van deze meter. Zoek daarna opnieuw.", "Turn on 'Local API' in the HomeWizard app, in this meter's settings. Then search again.")}</small>
-                  )}
-                </span>
-                {c.used ? <small>{tr("Al toegevoegd", "Already added")}</small> : !c.localApi && <Icon name="next" />}
-              </button>
+            {found && !open_.length && <p role="status">{tr("Geen nieuwe apparaten gevonden.", "No new devices found.")}</p>}
+            {rows("")}
+            {(["meter", "restart", "silent"] as const).map((w) => open_.some((c) => hold(c) === w) && (
+              <section key={w} className="add-later">
+                <h4>{{
+                  meter: tr("Kan na je slimme meter", "After your smart meter"),
+                  restart: tr("Kan na opnieuw starten", "After a restart"),
+                  silent: tr("Kan zodra je slimme meter meet", "Once your smart meter measures"),
+                }[w]}</h4>
+                {rows(w)}
+              </section>
             ))}
+            {found?.some((c) => c.used) && (
+              <section className="add-later">
+                <h4>{tr("Al toegevoegd", "Already added")}</h4>
+                {found.filter((c) => c.used).map(row)}
+              </section>
+            )}
             {found && <button type="button" onClick={() => void find()}>{tr("Opnieuw zoeken", "Search again")}</button>}
             {!searching && missing}
           </>
@@ -544,14 +759,14 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
           <>
             <h3 ref={heading} tabIndex={-1}>{tr("Wat voor apparaat is het?", "What kind of device is it?")}</h3>
             {(["p1", "battery", "kwh", "plug", "charger", "car", "ha"] as DeviceType[]).map((t) => (
-              <button type="button" className="sp-line" key={t} onClick={() => { reset(); pick(t); setTypes(false); }}>
+              <button type="button" className="sp-line" key={t} onClick={() => { reset(); if (t === "ha") { choose(undefined); void openHub(); } else { pick(t); setTypes(false); } }}>
                 <Mark type={t} />
                 <span>
                   <b>{typeName(t)}</b>
                   <small>{{
                     p1: "HomeWizard P1", battery: "Indevolt", kwh: tr("HomeWizard kWh-meter", "HomeWizard kWh meter"),
                     plug: "HomeWizard · Shelly · Matter", charger: "Peblar Business", car: tr("Accustand via Tibber", "Battery level via Tibber"),
-                    ha: tr("Wasmachine en andere apparaten", "Washing machine and other appliances"),
+                    ha: tr("Stekkers van elk merk", "Plugs of any brand"),
                   }[t]}</small>
                 </span>
                 <Icon name="next" />
@@ -568,7 +783,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
                 <p>{tr("Van welk merk is de stekker?", "Which brand is the plug?")}</p>
                 {([["homewizard", "HomeWizard Energy Socket"], ["shelly", "Shelly"], ["matter", tr("Aqara of ander Matter-merk", "Aqara or another Matter brand")],
                   ["ha", tr("Via Home Assistant", "Through Home Assistant")]] as [Platform, string][]).map(([p, label]) => (
-                  <button type="button" className="sp-line" key={p} onClick={() => (plugData?.editable ? void findPlug(p) : fail(needsMeter()))}>
+                  <button type="button" className="sp-line" key={p} onClick={() => { choose(undefined); if (plugData?.editable) void findPlug(p); else fail(needsMeter()); }}>
                     <PlugIcon /><span>{label}</span><Icon name="next" />
                   </button>
                 ))}
@@ -579,9 +794,6 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
                 <p>{tr("EMS leest de accustand van je auto via Tibber. Je kiest je auto en koppelt Tibber bij Accustand en laadadvies.", "EMS reads your car's battery level through Tibber. You pick your car and link Tibber under Battery level and advice.")}</p>
                 {primary(tr("Ga naar accustand en laadadvies", "Go to battery level and advice"), () => { window.location.hash = "manage/settings/ev"; })}
               </>
-            )}
-            {type === "ha" && (
-              <HaWizard values={values ?? {}} onSaved={() => void load().catch(() => undefined)} onDone={() => void finish("Home Assistant")} />
             )}
             {["p1", "battery", "kwh", "charger"].includes(type) && (
               <>
@@ -594,15 +806,98 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
           </>
         )}
 
+        {step === "link" && (
+          <form className="sp-form" onSubmit={(e) => { e.preventDefault(); void linkHub(); }}>
+            <h3 ref={heading} tabIndex={-1}>{tr("Koppel Home Assistant", "Link Home Assistant")}</h3>
+            <ol className="add-tips">
+              <li><a href={tokenCreateUrl(url)} target="_blank" rel="noreferrer">{tr("Open Home Assistant", "Open Home Assistant")}</a>{" "}<small className="add-url">{url}</small></li>
+              <li>{tr("Kies onderaan Token aanmaken en noem hem EMS.", "At the bottom, choose Create token and name it EMS.")}</li>
+              <li>{tr("Kopieer de code en plak hem hier.", "Copy the code and paste it here.")}</li>
+            </ol>
+            <label>{tr("Toegangscode", "Access code")}
+              <input type="password" autoComplete="off" spellCheck={false} value={secret} onChange={(e) => type_(e.target.value)} />
+            </label>
+            <details>
+              <summary>{tr("Gebruik je een ander adres?", "Do you use another address?")}</summary>
+              <label>{tr("Adres van Home Assistant", "Home Assistant address")}
+                <input value={url} autoComplete="off" spellCheck={false} onChange={(e) => setUrl(e.target.value)} />
+              </label>
+            </details>
+            {validateHaUrlClient(url).httpLanWarning && (
+              <p className="sp-warn">{tr("Dit adres is niet beveiligd. Gebruik https://.", "This address is not secured. Use https://.")}</p>
+            )}
+            <button type="submit" className="sp-primary" disabled={!secret.trim()}>{tr("Koppelen", "Link")}</button>
+          </form>
+        )}
+
+        {step === "pick" && Array.isArray(hub) && (
+          <>
+            <h3 ref={heading} tabIndex={-1}>{tr("Welke stekkers?", "Which plugs?")}</h3>
+            {hub.some((o) => !o.used && o.usable)
+              ? plugsHere.length > 0 && <p>{tr("Herken je ze aan wat ze nu verbruiken?", "Do you recognise them by what they use now?")}</p>
+              : <p role="status">{tr("Geen nieuwe stekkers gevonden.", "No new plugs found.")}</p>}
+            <PlugList options={hub.filter((o) => !o.used && o.usable)} row={(o) => (
+              <label className="sp-line sp-confirm" key={o.id}>
+                <input type="checkbox" checked={picked.includes(o.id)}
+                  onChange={(e) => tick((all) => (e.target.checked ? [...all, o.id] : all.filter((id) => id !== o.id)))} />
+                <span><b>{o.name}</b><small>{o.detail}</small></span>
+                {o.watts != null && !o.old && <small className="add-live">{watts(o.watts)}</small>}
+              </label>
+            )} />
+            {plugsHere.length > 1 && (
+              <button type="button" onClick={() => tick(plugsHere.every((o) => picked.includes(o.id)) ? [] : plugsHere.map((o) => o.id))}>
+                {plugsHere.every((o) => picked.includes(o.id)) ? tr("Niets kiezen", "Select none") : tr("Alles kiezen", "Select all")}
+              </button>
+            )}
+            <button type="button" onClick={() => void run(async () => { tick([]); await loadHub(); }, "ha")}>{tr("Lijst vernieuwen", "Refresh list")}</button>
+            {primary(picked.length ? tr(`Verder met ${picked.length}`, `Continue with ${picked.length}`) : tr("Kies een stekker", "Choose a plug"), review, !picked.length)}
+          </>
+        )}
+
+        {step === "batch" && (
+          <>
+            <h3 ref={heading} tabIndex={-1}>{tr("Klopt dit?", "Is this right?")}</h3>
+            {saved > 0 && <p role="status">{saved} {tr("toegevoegd. Deze nog niet:", "added. Not these yet:")}</p>}
+            {items.map((item, i) => {
+              const change = (next: Partial<Item>) => setItems((all) => all.map((x, n) => (n === i ? { ...x, ...next } : x)));
+              return (
+                <div className="sp-detail sp-form" key={item.option.id}>
+                  <small className="add-item">
+                    <span>{item.option.room || tr("Via Home Assistant", "Through Home Assistant")}</span>
+                    <span>{item.failed ? <b className="sp-warn" role="alert">{item.failed}</b>
+                      : item.option.watts != null ? `${tr("Meet nu", "Measures now")} ${watts(item.option.watts)}`
+                      : `${item.option.kwh?.toLocaleString(locale(), { maximumFractionDigits: 2 }) ?? "—"} kWh`}</span>
+                  </small>
+                  <label>{tr("Naam", "Name")}
+                    <input value={item.name} maxLength={40} onChange={(e) => change({ name: e.target.value })} />
+                  </label>
+                  <label>{tr("Wat zit eraan?", "What is plugged in?")}
+                    <Kinds value={item.kind} kinds={plugData?.kinds} onChange={(k) => change({ kind: k })} />
+                  </label>
+                </div>
+              );
+            })}
+            {mixed && (
+              <fieldset className="add-choice">
+                <legend>{tr("Staat er hier een al in EMS, via een andere koppeling?", "Is one of these already in EMS through another link?")}</legend>
+                <label className="sp-confirm"><input type="radio" name="twins" checked={twins === "no"} onChange={() => setTwins("no")} />{tr("Nee", "No")}</label>
+                <label className="sp-confirm"><input type="radio" name="twins" checked={twins === "yes"} onChange={() => setTwins("yes")} />{tr("Ja", "Yes")}</label>
+                {twins === "yes" && <p className="sp-warn">{tr("Ga terug en vink die stekker uit. Anders telt hij dubbel.", "Go back and untick that plug. Otherwise it counts twice.")}</p>}
+              </fieldset>
+            )}
+            {primary(saved || items.some((i) => i.failed) ? tr("Opnieuw proberen", "Try again") : items.length === 1 ? tr("Toevoegen", "Add") : tr(`${items.length} stekkers toevoegen`, `Add ${items.length} plugs`),
+              () => void addAll(), items.some((i) => !i.name.trim()) || (mixed && twins !== "no"))}
+            {saved > 0 && <button type="button" onClick={() => void finish(`${saved} ${saved === 1 ? tr("stekker", "plug") : tr("stekkers", "plugs")}`, "", saved)}>{tr("Overslaan", "Skip")}</button>}
+          </>
+        )}
+
         {step === "choose" && (
           <>
             <h3 ref={heading} tabIndex={-1}>{tr("Welke stekker is het?", "Which plug is it?")}</h3>
             {!options.length && (
               <>
                 <p role="status">{tr("Geen stekker gevonden.", "No plug found.")}</p>
-                <ul className="add-tips">{(platform === "ha"
-                  ? [tr("Home Assistant is gekoppeld en de stekker heeft daar een waarde in watt of kWh.", "Home Assistant is linked and shows a value in watts or kWh for the plug.")]
-                  : platform === "matter" ? [tr("De stekker is gedeeld met de Matter Server op de EMS-computer.", "The plug is shared with the Matter Server on the EMS computer.")]
+                <ul className="add-tips">{(platform === "matter" ? [tr("De stekker is gedeeld met de Matter Server op de EMS-computer.", "The plug is shared with the Matter Server on the EMS computer.")]
                   : platform === "homewizard" ? [tips("plug")[0], tr("In de HomeWizard-app staat 'Lokale API' aan voor deze stekker.", "In the HomeWizard app, 'Local API' is on for this plug."), tips("plug")[1]]
                   : tips("plug")).map((t) => <li key={t}>{t}</li>)}</ul>
                 {primary(tr("Opnieuw zoeken", "Search again"), () => void findPlug(platform, chosen?.ips[0]))}
@@ -613,8 +908,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
                 onClick={() => void run(async () => { await checkPlug(o.id, platform); }, "plug")}>
                 {o.other ? <Icon name="insights" /> : <PlugIcon />}
                 <span><b>{o.name}</b><small>{o.usable ? o.detail : tr("Geen energiemeting", "No energy readings")}</small></span>
-                {o.used ? <small>{tr("Al toegevoegd", "Already added")}</small>
-                  : platform === "ha" && o.watts != null && !o.old ? <small>{watts(o.watts)}</small> : null}
+                {o.used && <small>{tr("Al toegevoegd", "Already added")}</small>}
                 {!o.used && <Icon name="next" />}
               </button>
             )} />
@@ -681,28 +975,23 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
             {reading.type === "kwh" && (
               <fieldset className="add-choice">
                 <legend>{tr("Wat meet deze meter?", "What does this meter measure?")}</legend>
-                {([["solar", tr("Zonnepanelen", "Solar panels")], ["car", tr("Laadpaal van de auto", "Car charger")], ["other", tr("Iets anders", "Something else")]] as const).map(([r, label]) => (
-                  <label key={r} className="sp-confirm"><input type="radio" name="meter-role" checked={role === r} onChange={() => setRole(r)} />{label}</label>
+                {([["solar", tr("Zonnepanelen", "Solar panels")], ["car", tr("Laadpaal van de auto", "Car charger")], ["heat", tr("Warmtepomp", "Heat pump")], ["other", tr("Iets anders", "Something else")]] as const).map(([r, label]) => (
+                  <label key={r} className="sp-confirm"><input type="radio" name="meter-role" checked={role === r} onChange={() => { setRole(r); setName(r === "heat" ? label : ""); }} />{label}</label>
                 ))}
               </fieldset>
             )}
             {(role === "solar" || role === "car") && <Replaces current={String(values?.[`meters.${role}_ip`] ?? "")} ip={chosen?.ips[0]} />}
             {reading.type === "plug" && (
               <label>{tr("Wat zit erop aangesloten?", "What is plugged in?")}
-                <select value={kind} onChange={(e) => {
-                  const next = plugData?.kinds.find((k) => k.id === e.target.value);
-                  setKind(e.target.value);
-                  setName(e.target.value === "solar" ? tr("Zonnepanelen", "Solar panels") : e.target.value === "car" ? tr("Auto", "Car")
+                <Kinds value={kind} kinds={plugData?.kinds} onChange={(id) => {
+                  const next = plugData?.kinds.find((k) => k.id === id);
+                  setKind(id);
+                  setName(id === "solar" ? tr("Zonnepanelen", "Solar panels") : id === "car" ? tr("Auto", "Car")
                     : next && next.id !== "other" ? tr(next.nl, next.en) : "");
-                }}>
-                  <option value="" disabled>{tr("Kies een apparaat", "Choose an appliance")}</option>
-                  <option value="solar">{tr("Zonnepanelen", "Solar panels")}</option>
-                  <option value="car">{tr("Auto", "Car")}</option>
-                  {[...(plugData?.kinds ?? [])].map((k) => <option key={k.id} value={k.id}>{tr(k.nl, k.en)}</option>)}
-                </select>
+                }} />
               </label>
             )}
-            {((reading.type === "plug" && kind) || role === "other") && (
+            {((reading.type === "plug" && kind) || other) && (
               <label>{tr("Naam", "Name")}
                 <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
               </label>
@@ -719,15 +1008,15 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
                 {tr("Dit is de laadpaal die mijn energiemeter ook meet.", "This is the charger that my energy meter measures too.")}
               </label>
             )}
-            {role === "other" && !meterReady && <p className="sp-warn">{needsMeter()}</p>}
-            {role === "other" && meterReady && restartFirst && (
+            {other && !meterReady && <p className="sp-warn">{needsMeter()}</p>}
+            {other && meterReady && restartFirst && (
               <>
                 <p className="sp-warn">{restartNote()}</p>
                 <button type="button" onClick={() => { fail(""); go("restart"); }}>{tr("Nu opnieuw starten", "Restart now")}</button>
               </>
             )}
             {primary(tr("Toevoegen", "Add"), () => void add(),
-              (reading.type === "kwh" && (!role || (role === "other" && (!meterReady || restartFirst || !name.trim())))) ||
+              (reading.type === "kwh" && (!role || (other && (!meterReady || restartFirst || !name.trim())))) ||
               (reading.type === "plug" && (!kind || !name.trim() || (mixed && !distinct))) ||
               (reading.type === "charger" && reading.ev && !same) ||
               (reading.type === "battery" && reading.total == null && !!chosen && chosen.ips.length > 1))}
@@ -752,12 +1041,12 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
 
         {step === "done" && (
           <>
-            <h3 ref={heading} tabIndex={-1}>✓ {title} {tr("is toegevoegd", "has been added")}</h3>
+            <h3 ref={heading} tabIndex={-1}>✓ {title} {plural ? tr("toegevoegd", "added") : tr("is toegevoegd", "has been added")}</h3>
             {note ? <p>{note} <a href="#manage/settings/house">{tr("Open je indeling", "Open your layout")}</a></p>
               : stopped ? <p role="alert" className="sp-warn">{tr("Je hebt een apparaat vervangen. EMS kijkt daarom alleen mee en stuurt je accu niet aan tot je opnieuw live gaat.", "You replaced a device. EMS therefore only watches and does not control your battery until you go live again.")} <a href="#manage/settings/control">{tr("Naar bediening", "Go to control")}</a></p>
-              : type === "plug" ? <p>{tr("EMS leest de stekker alleen uit. Aan en uit zetten via EMS kun je later toestaan bij Alle apparaten.", "EMS only reads the plug. You can allow switching through EMS later under All devices.")}</p>
-              : <p>{tr("Toevoegen verandert niets aan hoe je apparaten werken.", "Adding it does not change how your devices work.")}</p>}
-            <button type="button" onClick={() => { reset(); void find(); }}>{tr("Nog een apparaat toevoegen", "Add another device")}</button>
+              : me.restart_pending ? <p>{tr("Start EMS opnieuw als je alles hebt toegevoegd.", "Restart EMS once you have added everything.")}</p>
+              : <p>{tr("Je ziet de meting bij Alle apparaten.", "You see the reading under All devices.")}</p>}
+            <button type="button" onClick={() => { reset(); if (found) go("find"); else void find(); }}>{tr("Nog een apparaat toevoegen", "Add another device")}</button>
             {primary(tr("Klaar", "Done"), () => (me.restart_pending ? go("restart") : leave()))}
           </>
         )}
@@ -766,7 +1055,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
           <>
             <h3 ref={heading} tabIndex={-1}>{tr("EMS moet één keer opnieuw starten", "EMS needs to restart once")}</h3>
             {restart === "manual" ? (
-              <p role="status">{tr("Dat kan op deze computer niet vanuit dit scherm. Start de computer waarop EMS draait opnieuw op. Daarna doen je nieuwe apparaten mee.", "This computer does not allow that from this screen. Restart the computer that runs EMS. Your new devices then join in.")}</p>
+              <p role="status">{tr("Dat kan niet vanuit dit scherm. Stop EMS op de computer waarop het draait en start het daar opnieuw.", "That is not possible from this screen. Stop EMS on the computer that runs it and start it there again.")}</p>
             ) : restart === "busy" ? (
               <p role="status" className="add-search">{tr("EMS start opnieuw. Laat dit scherm open.", "EMS is restarting. Keep this screen open.")}</p>
             ) : restart === "late" ? (
@@ -787,13 +1076,25 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
         <button type="button" disabled={busy} onClick={() => {
           if (step === "find") return leave();
           if (step === "missing" && !types) { fail(""); return setTypes(true); }
-          const manual = step !== "missing" && !chosen?.brand;
+          if (step === "batch" && !saved) { fail(""); return go("pick"); }
+          const manual = step !== "missing" && !chosen?.brand && type !== "ha";
           const t = type;
           reset();
           if (manual) { pick(t); setTypes(false); go("missing"); } else go("find");
         }}>‹ {step === "find" ? tr("Annuleren", "Cancel") : tr("Terug", "Back")}</button>
       )}
     </div>
+  );
+}
+
+function Kinds({ value, kinds = [], onChange }: { value: string; kinds?: PlugData["kinds"]; onChange: (kind: string) => void }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="" disabled>{tr("Kies een apparaat", "Choose an appliance")}</option>
+      <option value="solar">{tr("Zonnepanelen", "Solar panels")}</option>
+      <option value="car">{tr("Auto", "Car")}</option>
+      {kinds.map((k) => <option key={k.id} value={k.id}>{tr(k.nl, k.en)}</option>)}
+    </select>
   );
 }
 
@@ -818,6 +1119,8 @@ function Proof({ reading }: { reading: Reading }) {
     return <b>{tr("Meterstand: ", "Meter reading: ")}{reading.kwh?.toLocaleString(locale(), { maximumFractionDigits: 2 }) ?? "—"} kWh</b>;
   if (reading.type === "plug" && reading.since)
     return <b>{lastReading(reading.since)}: {watts(reading.watts)}</b>;
+  if (reading.type === "kwh" && delivers(reading.watts))
+    return <b>{tr("Levert nu: ", "Delivers now: ")}{watts(-reading.watts)}</b>;
   return <b>{tr("Meet nu: ", "Measures now: ")}{watts(reading.watts)}</b>;
 }
 

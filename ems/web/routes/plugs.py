@@ -255,12 +255,17 @@ class Plugs:
         targets = await asyncio.to_thread(self.store.targets)
         if body.action == "discover":
             used = {t["source"] for t in targets if t["platform"] == platform}
-            self.pending = {k: v for k, v in self.pending.items() if v["owner"] != owner}
+            # A search for one brand keeps the plugs already listed for another.
+            self.pending = {k: v for k, v in self.pending.items()
+                            if (v["owner"], v["platform"]) != (owner, platform)}
             mine = [t for t in targets if t["platform"] == platform]
-            found = await adapter.discover(await self.secrets(mine))
+            try:
+                found = await adapter.discover(await self.secrets(mine))
+            except AccessDenied:
+                raise HTTPException(409, "access_denied") from None
             options = []
             for key, entry in list(found.items())[:256]:
-                label, reading, locked, detail, other = entry
+                label, reading, locked, detail, other, room = entry
                 ident = secrets.token_hex(16)
                 # The plug being replaced may be this same one, now without its hub.
                 others = [t for t in targets if t["id"] != body.target]
@@ -280,6 +285,7 @@ class Plugs:
                         locked=locked,
                         detail=detail,
                         other=other,
+                        room=room[:40],
                         old=reading.old_since(time.time()) is not None,
                         ip=self.address(platform, key),
                         linked=next((t["id"] for t in targets if t["platform"] == platform

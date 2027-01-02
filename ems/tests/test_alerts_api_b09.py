@@ -78,3 +78,50 @@ def test_alerts_include_ems_doing_on_every_item():
     assert body["alerts"]
     for a in body["alerts"]:
         assert a.get("ems_doing", "").strip(), f"{a['key']} missing ems_doing"
+
+
+def test_no_alert_about_a_meter_the_home_does_not_have():
+    def keys(car):
+        source = MockSource()
+        source.solar, source.car = object(), car
+        tracker = FreshnessTracker()
+        tracker.register(*SIGNALS)
+        for s in set(SIGNALS) - {"ev"}:
+            tracker.mark(s, datetime.now(UTC))
+        app = create_app(source, dry_run=True, dev_mode="mock",
+                         price_source=MockPriceSource(AMS), controller=_controller(),
+                         freshness=tracker)
+        with TestClient(app) as c:
+            return {a["key"] for a in c.get("/api/alerts").json()["alerts"]}
+
+    def battery(device):
+        source = MockSource()
+        source.battery = device
+        tracker = FreshnessTracker()
+        tracker.register(*SIGNALS)
+        app = create_app(source, dry_run=True, dev_mode="mock",
+                         price_source=MockPriceSource(AMS), controller=_controller(),
+                         freshness=tracker)
+        with TestClient(app) as c:
+            body = c.get("/api/alerts").json()
+        assert body["data_quality"] == "unsafe"
+        return {a["key"] for a in body["alerts"]}
+
+    assert "soc_missing" in battery(object())
+    assert not {"soc_missing", "battery_missing"} & battery(None)
+    assert "ev_missing" in keys(object())
+    assert "ev_missing" not in keys(None)
+
+
+def test_try_again_reads_the_meters_now():
+    tracker = FreshnessTracker()
+    tracker.register(*SIGNALS)
+    app = create_app(MockSource(), dry_run=True, dev_mode="mock",
+                     price_source=MockPriceSource(AMS), controller=_controller(),
+                     freshness=tracker)
+    with TestClient(app) as c:
+        def keys(query=""):
+            return {a["key"] for a in c.get("/api/alerts" + query).json()["alerts"]}
+
+        assert "solar_missing" in keys()
+        assert "solar_missing" not in keys("?fresh=true")

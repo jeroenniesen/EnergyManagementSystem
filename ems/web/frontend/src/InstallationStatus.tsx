@@ -55,7 +55,7 @@ export function deviceRows(values: Values, signals: Diagnostics["signals"], stat
       const name = index === 0 ? tr("Hoofdtoren", "Main tower") : tr("Toren ", "Tower ") + (index + 1);
       return device("battery", name + " · Indevolt", [ip], tower ? tower.soc_pct : status?.soc_pct, "%", tower);
     }),
-    device("grid", tr("Netmeter (P1)", "Grid meter (P1)"), [addr("meters.p1_ip")], status?.grid_power_w),
+    device("grid", tr("Slimme meter", "Smart meter"), [addr("meters.p1_ip")], status?.grid_power_w),
     device("solar", tr("Zonnemeter", "Solar meter"), [addr("meters.solar_ip")], status?.solar_power_w),
     device("ev", tr("Laadpaalmeter", "EV meter"), [addr("meters.car_ip")], car),
   ].filter(row => row.addresses.length);

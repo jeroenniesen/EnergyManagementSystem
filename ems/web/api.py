@@ -1341,10 +1341,19 @@ _RESTART_TAGGED_KEYS: tuple[str, ...] = tuple(
     sorted(k for k, f in SETTINGS_BY_KEY.items() if f.applies == "restart"))
 
 
-def _restart_settings_fingerprint(cache: dict[str, Any]) -> str:
-    payload = {k: cache.get(k) for k in _RESTART_TAGGED_KEYS}
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+def _restart_settings_fingerprint(cache: dict[str, Any]) -> tuple[str, str, bool]:
+    """Hash of the restart-tagged settings, with the Home Assistant link apart.
+
+    Smart plugs use a new link at once. Only the appliance adapter is built at boot, so the last
+    part says whether it would run (chosen appliances)."""
+    def digest(ha: bool) -> str:
+        payload = {k: cache.get(k) for k in _RESTART_TAGGED_KEYS
+                   if k.startswith("consumers.ha.") is ha}
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+    chosen = str(cache.get("consumers.ha.device_ids") or "[]").strip() != "[]"
+    return digest(False), digest(True), chosen
 
 
 def create_app(
@@ -3971,11 +3980,28 @@ def create_app(
         }
 
     @app.get("/api/alerts")
-    def alerts_endpoint() -> dict:
+    def alerts_endpoint(fresh: bool = False) -> dict:
         now = datetime.now(UTC)
+        if fresh and freshness is not None:
+            # "Try again" on a notice. The recorder only reads the devices every few minutes.
+            cache = control_ctx.sample_cache
+            if cache["at"] is not None and (now - cache["at"]).total_seconds() > 5:
+                cache["at"] = None
+            _current_sample(now)
+            _, read_at, answered = cache.get("house_observation") or (None, None, ())
+            for sig in answered:
+                last = freshness.last_update(sig)
+                if last is None or last < read_at:
+                    freshness.mark(sig, read_at)
         # Take ONE snapshot and derive both the alert list and the data-quality badge from it, so
         # they can never disagree (a second snapshot could shift if the recorder marks a signal).
         snap = freshness.snapshot(now) if freshness is not None else {}
+        # A home without a solar or car meter does not miss one.
+        for sig, meter in (("solar", "solar"), ("ev", "car")):
+            if (snap.get(sig) == "missing" and hasattr(source, meter)
+                    and getattr(source, meter) is None
+                    and not roles_routes.assigned(getattr(source, "roles", None), sig)):
+                del snap[sig]
         dq = data_quality(
             snap, prices_ok=_prices_ok(), forecast_ok=_forecast_ok_for_quality()
         )
@@ -4030,6 +4056,11 @@ def create_app(
             missing_rollup_days(store.db_path, _now_utc().astimezone(site_tz))
             if store is not None else []
         )
+        # Without a battery there is none to warn about. The badge above still counts it.
+        if hasattr(source, "battery") and source.battery is None:
+            for sig in ("soc", "battery"):
+                if snap.get(sig) == "missing":
+                    del snap[sig]
         alerts = derive_alerts(
             snap, dry_run=dry_run, decision_outcome=outcome,
             confirmed_auto=confirmed_auto, last_command_unconfirmed=last_unconfirmed,
@@ -5319,7 +5350,10 @@ def create_app(
         if baseline is None:
             return False
         roles = getattr(source, "roles", None)
-        return (_restart_settings_fingerprint(settings_cache) != baseline
+        other, link, chosen = _restart_settings_fingerprint(settings_cache)
+        # An adapter that started with the old link keeps using it until the restart.
+        relink = link != baseline[1] and (chosen or baseline[2])
+        return (other != baseline[0] or relink
                 or bool(getattr(roles, "pending", False) or plugs.unchecked))
 
     async def _do_restart_trigger() -> None:

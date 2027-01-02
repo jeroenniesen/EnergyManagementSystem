@@ -220,3 +220,46 @@ def test_write_protection_and_no_nested_settings_write(tmp_path):
             ).status_code
             == 422
         )
+
+
+def test_activate_reads_the_house_again_next_to_the_charger(tmp_path):
+    """The shared sample can be a minute old while the charger was read just now."""
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+
+    from ems.web.routes.house import build_router
+
+    cache = {}
+    now = [datetime.now(UTC)]
+
+    def sample(at):
+        if cache.get("at") is None:
+            reading = RawSample(4000, 0, 0, 0, 50)
+            cache.update(at=at, house_observation=(reading, at, {"grid"}))
+
+    def snapshot(at, _settings):
+        return {"state": "charging", "power_w": 3600, "label": "Peblar",
+                "observed_at": at.isoformat()}
+
+    def call(c, action):
+        home = c.get(PATH).json()
+        layout = {"nodes": [
+            {"id": "grid", "kind": "grid", "source": "grid"},
+            {"id": "car", "kind": "charger", "parent": "grid", "source": "charger"}]}
+        return c.post(PATH, json=dict(action=action, revision=home["revision"], layout=layout))
+
+    store = SettingsStore(str(tmp_path / "house.sqlite"))
+    asyncio.run(store.init())
+    try:
+        app = FastAPI()
+        app.state.charger = SimpleNamespace(snapshot=snapshot)
+        app.include_router(build_router({}, store, None, sample, cache, [], lambda: now[0],
+                                        legacy_authorized=lambda _: True))
+        with TestClient(app) as c:
+            call(c, "draft")
+            now[0] += timedelta(seconds=40)
+            assert "missing" in {i["code"] for i in c.get(PATH).json()["report"]["issues"]}
+            assert call(c, "activate").json()["active"]
+    finally:
+        asyncio.run(store.close())
