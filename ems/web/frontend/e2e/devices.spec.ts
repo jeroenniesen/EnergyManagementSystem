@@ -56,17 +56,23 @@ for (const [width, scheme] of [[390, "light"], [1440, "dark"]] as const) {
     await expect(list.locator('[data-device="solar"]')).toContainText("Geen meting");
     await expect(page.getByTestId("device-roles")).toContainText("7 dagen meelopen");
     await list.locator('[data-device="plug-a"]').click();
-    await expect(list.getByText("Staat aan")).toBeVisible();
-    await list.getByText("Meer gegevens").click();
+    const plug = page.getByTestId("device-page");
+    await expect(plug.getByText("Staat aan")).toBeVisible();
+    await plug.getByText("Alle metingen").click();
     page.once("dialog", (d) => d.dismiss());
-    await list.getByRole("button", { name: "Zet uit" }).click();
+    await plug.getByRole("button", { name: "Zet uit" }).click();
     expect(sent).toEqual([]);
     page.once("dialog", (d) => d.accept());
-    await list.getByRole("button", { name: "Zet uit" }).click();
+    await plug.getByRole("button", { name: "Zet uit" }).click();
     await expect.poll(() => sent).toEqual([{ id: "a", action: "turn_off", confirm: true }]);
-    await expect(list.getByRole("button", { name: "Zet uit" })).toBeEnabled();
+    await expect(plug.getByRole("button", { name: "Zet uit" })).toBeEnabled();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(wide).toBeLessThanOrEqual(0);
+    const axe = (part: string) => new AxeBuilder({ page }).include(`[data-testid="${part}"]`)
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect((await axe("device-page")).violations).toEqual([]);
+    await page.goBack();
+    await expect(list.locator('[data-device="plug-a"]')).toBeFocused();
     const found = await new AxeBuilder({ page }).include('[data-testid="all-devices"]')
       .include('[data-testid="device-roles"]').withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
     expect(found.violations).toEqual([]);
@@ -101,11 +107,12 @@ test("a plug without access is linked again from the list", async ({ page }) => 
   });
   await page.goto("/#manage/settings/devices");
   await page.locator('[data-device="plug-a"]').click();
-  await page.getByRole("button", { name: "Opnieuw koppelen" }).click();
+  await page.getByRole("button", { name: "Opnieuw koppelen", exact: true }).click();
   await page.getByRole("button", { name: /^Shelly/ }).click();
   await expect(page.getByText("Zit de stekker in het stopcontact", { exact: false })).toBeVisible();
   expect(sent[0]).toMatchObject({ action: "discover", target: "a" });
   await page.getByRole("button", { name: "Annuleer" }).click();
+  await page.getByRole("button", { name: "‹ Alle apparaten" }).click();
   await expect(page.locator('[data-device="plug-a"]')).toBeVisible();
 });
 
@@ -159,4 +166,45 @@ test("a pending source is distinct from the active one until restart", async ({ 
   await page.reload();
   await expect(section.locator("dl")).toContainText("Balkon");
   await expect(section).not.toContainText("Na herstart");
+});
+
+test("a device is set up on its own page and saves at once", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  const sent: unknown[] = [];
+  const solar = device("solar", "solar", "Zonnepanelen", [entity("power", "Vermogen", 410)], { alerts: { offline: false } });
+  const washer = device("plug-a", "plug", "Was", [entity("power", "Vermogen", 85)], { plug: "a", purpose: "appliance",
+    platform: "shelly", appliance: "other", switching: false, alerts: { offline: false } });
+  await page.route("**/api/devices", (r) => r.fulfill({ json: { ...overview, manage: true, devices: [solar, washer] } }));
+  await page.route("**/api/plugs?*", (r) => r.fulfill({ json: { editable: true, devices: [], others: [], parents: [],
+    kinds: [{ id: "other", nl: "Anders", en: "Other" }, { id: "washer", nl: "Wasmachine", en: "Washer" }] } }));
+  for (const url of ["**/api/settings/devices", "**/api/settings/plugs"])
+    await page.route(url, (r) => {
+      sent.push(r.request().postDataJSON());
+      return r.fulfill({ json: { ok: true } });
+    });
+  await page.goto("/#manage/settings/devices/solar");
+  const panel = page.getByTestId("device-page");
+  await panel.getByLabel("Naam").fill("Dak achter");
+  await panel.getByLabel("Naam").press("Enter");
+  await expect(panel.getByText("Opgeslagen")).toBeVisible();
+  await panel.getByLabel("Bericht als hij wegvalt").click();
+  await expect.poll(() => sent).toEqual([
+    { id: "solar", action: "label", name: "Dak achter" },
+    { id: "solar", action: "alert", alert: "offline", on: true },
+  ]);
+  await panel.getByLabel("Vermogen panelen").fill("99");
+  await panel.getByLabel("Vermogen panelen").press("Enter");
+  await expect(panel.getByRole("alert")).toContainText("geldig getal");
+  await panel.getByRole("button", { name: "‹ Alle apparaten" }).click();
+  await page.locator('[data-device="plug-a"]').click();
+  await panel.getByLabel("Soort apparaat").selectOption("washer");
+  await expect.poll(() => sent.at(-1)).toMatchObject({ action: "edit", id: "a", kind: "washer", name: "Was", switching: false });
+});
+
+test("a reader sees readings and no settings", async ({ page }) => {
+  await page.route("**/api/devices", (r) => r.fulfill({ json: { ...overview, editable: false, manage: false } }));
+  await page.goto("/#manage/settings/devices/grid");
+  const panel = page.getByTestId("device-page");
+  await expect(panel.getByText("Teruglevering 420 W").first()).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Instellen" })).toHaveCount(0);
 });

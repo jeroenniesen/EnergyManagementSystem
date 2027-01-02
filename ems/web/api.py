@@ -137,6 +137,7 @@ from ems.finance import (
     strip_vs_auto_ephemeral,
 )
 from ems.freshness import FreshnessTracker
+from ems.house_devices import HouseDevices
 from ems.household_trial import HouseholdTrial
 from ems.http_client import HttpRuntime, make_bytes_post, make_cloud_cover_get
 from ems.load_model import reconstruct
@@ -295,6 +296,8 @@ from ems.web.routes.consumers import build_router as build_consumers_router
 from ems.web.routes.consumers import gather_appliance_tip_inputs
 from ems.web.routes.cycles import build_router as build_cycles_router
 from ems.web.routes.dashboard_refresh import build_router as build_dashboard_refresh_router
+from ems.web.routes.device_settings import build_router as build_device_settings_router
+from ems.web.routes.device_settings import may_manage
 from ems.web.routes.devices import build_router as build_devices_router
 from ems.web.routes.diagnostics import build_router as build_diagnostics_router
 from ems.web.routes.digest import (
@@ -625,6 +628,8 @@ async def _run_detectors(
     not_following_state: NotFollowingState | None = None,
     appliance_tip: dict[str, Any] | None = None,
     ev_expensive: dict[str, Any] | None = None,
+    muted: frozenset[str] = frozenset(),
+    other_devices: list[tuple] | None = None,
 ) -> None:
     """Forecast-driven notifications (BACKLOG B-75) + device-unreachable (issue #128): run the
     pure detectors in `ems.detectors` against already-gathered PLAIN data and hand any that
@@ -704,11 +709,17 @@ async def _run_detectors(
     if device_states is None:
         return
     thr = unreachable_threshold  # None → detector default (15 min)
-    device_inputs = (
-        ("battery", battery_last_fresh_at, battery_stand, battery_stand_confirmed),
-        ("p1", p1_last_fresh_at, p1_stand, True),
-    )
-    for device, last_fresh, stand, confirmed in device_inputs:
+    others = other_devices or []
+    # A device whose message was turned off, or that is gone, starts afresh later.
+    for gone in set(device_states) - ({"battery", "p1"} - muted) - {d[0] for d in others}:
+        device_states.pop(gone)
+    device_inputs: list[tuple] = [
+        ("battery", battery_last_fresh_at, battery_stand, battery_stand_confirmed, None),
+        ("p1", p1_last_fresh_at, p1_stand, True, None),
+    ]
+    device_inputs = [d for d in device_inputs if d[0] not in muted]
+    device_inputs += [(uid, last, None, True, name) for uid, name, last in others]
+    for device, last_fresh, stand, confirmed, name in device_inputs:
         try:
             st = device_states.setdefault(device, DeviceUnreachableState())
             kwargs: dict[str, Any] = {
@@ -717,6 +728,7 @@ async def _run_detectors(
                 "last_known_stand": stand,
                 "stand_confirmed": confirmed,
                 "dry_run": dry_run,
+                "name": name,
             }
             if thr is not None:
                 kwargs["threshold"] = thr
@@ -2331,6 +2343,12 @@ def create_app(
             except Exception:
                 _log.exception("remote access did not start (local control is unaffected)")
         plug_task = await plugs.start()
+        meter_task = None
+        if settings_store is not None:
+            with suppress(Exception):
+                await house_devices.refresh()
+            if _app.state.installation_live:
+                meter_task = asyncio.create_task(house_devices.run(stop))
         serial_task = asyncio.create_task(roles_routes.remember(
             getattr(source, "roles", None), settings_cache, only_missing=True))
         shadow_task = asyncio.create_task(_household_loop(stop)) if store is not None else None
@@ -2358,6 +2376,10 @@ def create_app(
             serial_task.cancel()
             with suppress(asyncio.CancelledError):
                 await serial_task
+            if meter_task is not None:
+                meter_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await meter_task
             if plug_task is not None:
                 plug_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -3311,6 +3333,9 @@ def create_app(
                 )
                 restored = open_incidents_from_notifications(rows)
                 for device, st in restored.items():
+                    uid = {"p1": "grid", "charger-meter": "charger"}.get(device, device)
+                    if st.incident_since and house_devices.forgets(uid, st.incident_since):
+                        continue
                     _device_unreachable_state[device] = st
             except Exception:
                 _log.warning("device-unreachable restore failed (non-fatal)", exc_info=True)
@@ -3497,6 +3522,10 @@ def create_app(
             not_following_state=_not_following_state,
             appliance_tip=appliance_tip,
             ev_expensive=ev_expensive,
+            muted=frozenset(state for uid, state in (("battery", "battery"), ("grid", "p1"))
+                            if not house_devices.tells(uid)),
+            other_devices=(house_devices.watched(freshness, monitor, plugs)
+                           if getattr(app.state, "installation_live", False) else []),
         )
 
     async def _run_recovery_cycle(now: datetime) -> None:
@@ -8249,11 +8278,31 @@ def create_app(
     plugs.in_role = lambda uid: roles_routes.in_role(getattr(source, "roles", None), uid)
     plugs.replaced = _back_to_watch_only
     app.include_router(roles_routes.build_router(ctx, plugs, _back_to_watch_only))
+    house_devices = HouseDevices(settings_store, settings_cache)
+
+    async def _appliance_done(uid: str, name: str, started: datetime) -> None:
+        if notifier is not None and house_devices.tells("plug-" + uid, "done"):
+            await notifier.send(
+                "appliance_done", f"{name} is klaar",
+                f"Klaar om {_now_utc().astimezone(site_tz):%H:%M}.",
+                dedupe_key=f"appliance_done:{uid}:{started.isoformat()}")
+
+    plugs.on_done = _appliance_done
+
+    def _legacy_owner(req: Request) -> bool:
+        return auth_store is None and _authorized(req)
+
+    app.include_router(build_device_settings_router(
+        house_devices, plugs, audit_store, _now_utc, _legacy_owner,
+        lambda layout: setattr(ctx, "house_layout", layout),
+        lambda req: _effective_web_token() is not None and _legacy_owner(req)))
     app.include_router(build_devices_router(
         ctx, plugs,
         lambda: (control_ctx.tower_cache["towers"], control_ctx.tower_cache["at"]),
         _now_utc,
         lambda: battery or getattr(controller, "driver", None),
+        house_devices,
+        lambda req: may_manage(req, _legacy_owner),
     ))
     register_vehicle_link(app, ctx, lambda req: auth_store is None
                           and _effective_web_token() is not None and _authorized(req), audit_store)

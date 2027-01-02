@@ -632,6 +632,7 @@ def typical_daily_solar_kwh(
 DEFAULT_UNREACHABLE_THRESHOLD = timedelta(minutes=15)
 STABLE_RECOVER_AFTER = timedelta(minutes=10)
 
+OTHER_DOWN, OTHER_UP = "device_down", "device_up"  # the dedupe key names the device
 _DEVICE_LABEL = {
     "battery": "Batterij",
     "p1": "P1-meter",
@@ -677,8 +678,11 @@ def device_unreachable(
     last_known_stand: str | None = None,
     stand_confirmed: bool = True,
     dry_run: bool = True,
+    name: str | None = None,
 ) -> dict[str, Any] | None:
-    """Push when P1 or battery has had no fresh reading for `threshold` (default 15 min).
+    """With `name`, `device` is any other device the resident wants to hear about.
+
+    Push when P1 or battery has had no fresh reading for `threshold` (default 15 min).
 
     Pure except for mutating `state` (caller owns the per-device dict across cycles). Returns a
     `Notifier.send` kwargs dict or None. Never opens a battery write path.
@@ -691,7 +695,7 @@ def device_unreachable(
       only when that down push was actually sent (`state.down_push_sent`).
     - Unconfirmed last write → "Laatst bekende stand: onbekend" with no mode name.
     """
-    if device not in _DEVICE_LABEL:
+    if name is None and device not in _DEVICE_LABEL:
         return None
 
     is_down = (
@@ -702,7 +706,7 @@ def device_unreachable(
     if last_fresh_at is None and state.incident_since is not None:
         is_down = True
 
-    label = _DEVICE_LABEL[device]
+    label = name or _DEVICE_LABEL[device]
     threshold_min = max(1, int(threshold.total_seconds() // 60))
 
     if is_down:
@@ -715,6 +719,15 @@ def device_unreachable(
             stand_txt = last_known_stand
         else:
             stand_txt = "onbekend"
+        if name is not None:
+            state.down_push_sent = True
+            return {
+                "key": OTHER_DOWN,
+                "title": f"{name} reageert niet",
+                "body": f"Geen contact sinds {sinds}. Kijk of het apparaat stroom en wifi heeft.",
+                "confidence": "high",
+                "dedupe_key": f"{OTHER_DOWN}:{device}:{state.incident_since.isoformat()}",
+            }
         result = {
             "key": _down_key(device),
             "title": f"{label} reageert niet",
@@ -749,6 +762,14 @@ def device_unreachable(
     if not sent:
         return None  # never pushed the down alert → no recovery noise
 
+    if name is not None:
+        return {
+            "key": OTHER_UP,
+            "title": f"{name} weer bereikbaar",
+            "body": "EMS krijgt weer metingen.",
+            "confidence": "high",
+            "dedupe_key": f"{OTHER_UP}:{device}:{incident.isoformat()}",
+        }
     verb = "kijkt weer mee" if dry_run else "stuurt weer"
     return {
         "key": _up_key(device),
@@ -778,10 +799,12 @@ def open_incidents_from_notifications(
             device, kind = key[: -len("_up")], "up"
         else:
             continue
-        if device not in _DEVICE_LABEL:
-            continue
         iso = None
-        if isinstance(dk, str) and ":" in dk:
+        if key in (OTHER_DOWN, OTHER_UP):
+            device, _, iso = str(dk or "").partition(":")[2].partition(":")
+        elif device not in _DEVICE_LABEL:
+            continue
+        elif isinstance(dk, str) and ":" in dk:
             iso = dk.split(":", 1)[1]
         if not iso:
             continue

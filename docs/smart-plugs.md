@@ -38,7 +38,7 @@ Bij een bronwissel zie je op het web en op de iPhone welke bron nu meet en welke
 
 ## Extra gegevens, instellingen en schakelen
 
-**Instellingen → Mijn huis → Alle apparaten** toont alles wat EMS uitleest. Onder *Meer gegevens* staat wat de stekker verder meldt, zoals spanning, temperatuur en wifi-signaal. Die gegevens worden getoond, niet bewaard, en tellen nergens in mee.
+**Instellingen → Mijn huis → Alle apparaten** toont alles wat EMS uitleest. Tik op een apparaat om het in te stellen. Onder *Alle metingen* staat wat de stekker verder meldt, zoals spanning, temperatuur en wifi-signaal. Die gegevens worden getoond, niet bewaard, en tellen nergens in mee.
 
 | | Shelly | HomeWizard | Matter | Home Assistant |
 |---|---|---|---|---|
@@ -47,7 +47,7 @@ Bij een bronwissel zie je op het web en op de iPhone welke bron nu meet en welke
 | Lampje | ja | laten knipperen | nee | nee |
 | Vergrendeld op aan | nee | ja | nee | nee |
 
-Schakelen staat per stekker uit tot je het toestaat bij **Stekker beheren**. Dat geldt ook voor *Na stroomuitval* en *Vergrendeld op aan*, want die kunnen de stekker ook aan- of uitzetten. Uitzetten vraagt altijd een bevestiging. EMS legt schakelen en instellen vast in het logboek. Voor de extra gegevens en het schakelen via Home Assistant is een token van een beheerder nodig. Zonder dat token blijft het meten werken.
+Schakelen staat per stekker uit tot je het toestaat op de pagina van de stekker. Dat geldt ook voor *Na stroomuitval* en *Vergrendeld op aan*, want die kunnen de stekker ook aan- of uitzetten. Uitzetten vraagt altijd een bevestiging. EMS legt schakelen en instellen vast in het logboek. Voor de extra gegevens en het schakelen via Home Assistant is een token van een beheerder nodig. Zonder dat token blijft het meten werken.
 
 Na het terugzetten van een back-up blijven je meetbronnen als voorkeur bewaard. EMS gebruikt eerst de oorspronkelijke meters. Na een nieuwe proefweek kun je de andere bronnen opnieuw bevestigen. Controleer de aansluitingen en geef per stekker opnieuw toestemming als je die wilt bedienen.
 

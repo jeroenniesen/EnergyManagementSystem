@@ -808,6 +808,14 @@ function Wizard({
               />
             </label>
           ))}
+          {draft.purpose === "appliance" && data.kinds.length > 0 && (
+            <label>
+              {tr("Soort apparaat", "Kind of appliance")}
+              <select value={draft.kind} onChange={(e) => update({ ...draft, kind: e.target.value })}>
+                {data.kinds.map((k) => <option key={k.id} value={k.id}>{tr(k.nl, k.en)}</option>)}
+              </select>
+            </label>
+          )}
           <label>
             {tr("Wat meet deze stekker?", "What does this plug measure?")}
             <select
