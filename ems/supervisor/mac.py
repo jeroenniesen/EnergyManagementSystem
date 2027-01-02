@@ -15,6 +15,7 @@ import sysconfig
 import tempfile
 import zipfile
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 from .native import Native, digest, exclude, original_id, sync_directory
 from .service import initialize
@@ -62,9 +63,46 @@ def stage(root: Path, slot: Path, packages: Path) -> None:
     digest(slot)
 
 
+# Through v0.51.0 install.sh emitted an illegal XML comment immediately before the
+# watchdog arguments. Match only that literal block, never strip comments generally.
+_LEGACY_ARRAY = (
+    b"  <array>\n"
+    b"    <!-- --no-sync --frozen: a tick must never (re)install packages "
+    b"into the venv EMS runs from,\n"
+    b"         nor re-lock uv.lock. -->\n"
+)
+
+
+class InvalidLaunchAgent(ValueError):
+    """The service or watchdog plist could not be decoded."""
+
+
+def _read_agent(data: bytes, *, watchdog: bool = False) -> dict:
+    try:
+        try:
+            agent = plistlib.loads(data)
+        except ExpatError:
+            if not watchdog or data.count(_LEGACY_ARRAY) != 1:
+                raise
+            agent = plistlib.loads(data.replace(_LEGACY_ARRAY, b"  <array>\n", 1))
+        if not isinstance(agent, dict):
+            raise ValueError
+        return agent
+    except (
+        ExpatError,
+        plistlib.InvalidFileException,
+        ValueError,
+        TypeError,
+        LookupError,
+    ):
+        raise InvalidLaunchAgent(
+            "invalid_watchdog_plist" if watchdog else "invalid_service_plist"
+        ) from None
+
+
 def validate(root: Path, plist: bytes, watchdog: bytes) -> None:
-    service = plistlib.loads(plist)
-    monitor = plistlib.loads(watchdog)
+    service = _read_agent(plist)
+    monitor = _read_agent(watchdog, watchdog=True)
     args = service["ProgramArguments"]
     env = service["EnvironmentVariables"]
     if (

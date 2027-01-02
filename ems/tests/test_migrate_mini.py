@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import os
+import plistlib
 import shutil
 import sqlite3
 import subprocess
@@ -93,6 +94,98 @@ def site(tmp_path):
         )
     )
     return root, home
+
+
+@pytest.fixture
+def installed_agents(site, tmp_path, monkeypatch):
+    """Run the actual Darwin installer with a private HOME and stubbed external commands."""
+    root, _ = site
+    scripts = root / "scripts"
+    scripts.mkdir()
+    for name in ("install.sh", "preflight.sh"):
+        shutil.copyfile(STARTER.parent / "scripts" / name, scripts / name)
+    (root / "ems/web/frontend").mkdir(parents=True)
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for cmd, body in {
+        "uname": "echo Darwin",
+        "uv": "exit 0",
+        "node": "echo v22.24.0",
+        "npm": "exit 0",
+        "ipconfig": "exit 1",
+        "launchctl": 'if [ "$1" = load ]; then touch "$HOME/loaded"; fi',
+        "curl": """if [ -f "$HOME/loaded" ]; then echo '{"boot_id":"test"}'; fi""",
+    }.items():
+        tool = tools / cmd
+        tool.write_text("#!/bin/sh\n" + body + "\n")
+        tool.chmod(0o700)
+    subprocess.run(
+        ["bash", "scripts/install.sh"],
+        cwd=root,
+        env={"HOME": str(tmp_path), "PATH": f"{tools}:/usr/bin:/bin", "EMS_ALLOW_ROOT": "1"},
+        check=True,
+        capture_output=True,
+        timeout=15,
+    )
+    for key in list(os.environ):
+        if key.startswith("EMS_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setattr(mini, "__file__", str(root / "ems/migrate_mini.py"))
+    agents = tmp_path / "Library/LaunchAgents"
+    return root, agents / f"{mini.mac.LABEL}.plist", agents / f"{mini.mac.LABEL}.watchdog.plist"
+
+
+def test_installed_launchagents_are_valid_plists_and_pass_migration(installed_agents):
+    root, agent, watchdog = installed_agents
+    assert plistlib.loads(agent.read_bytes())["Label"] == mini.mac.LABEL
+    assert plistlib.loads(watchdog.read_bytes())["ProgramArguments"][1:] == [
+        "run",
+        "--no-sync",
+        "--frozen",
+        "python",
+        "-m",
+        "ems.watchdog",
+        "--once",
+    ]
+    mini.check_source(root, agent)
+
+
+def test_legacy_watchdog_is_read_only_and_arguments_still_checked(installed_agents):
+    root, agent, watchdog = installed_agents
+    legacy = watchdog.read_bytes().replace(
+        b"  <array>\n",
+        b"  <array>\n"
+        b"    <!-- --no-sync --frozen: a tick must never (re)install packages "
+        b"into the venv EMS runs from,\n"
+        b"         nor re-lock uv.lock. -->\n",
+    )
+    watchdog.write_bytes(legacy)
+    mini.check_source(root, agent)
+    assert watchdog.read_bytes() == legacy
+    watchdog.write_bytes(legacy.replace(b"--once", b"--other"))
+    with pytest.raises(ValueError, match="nonstandard LaunchAgent"):
+        mini.check_source(root, agent)
+
+
+@pytest.mark.parametrize("target", ["service", "watchdog"])
+def test_broken_agent_stops_migration_without_traceback(
+    installed_agents, target, monkeypatch, capsys
+):
+    root, agent, watchdog = installed_agents
+    file = watchdog if target == "watchdog" else agent
+    file.write_bytes(file.read_bytes().replace(b"<array>", b"<array><!-- bad -- private -->"))
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("HOME", str(agent.parents[2]))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(os, "getuid", lambda: 501)
+    monkeypatch.setattr(os, "umask", lambda mode: 0o077)
+    monkeypatch.setattr(sys, "argv", ["migrate_mini", "check", "--image", IMAGE])
+    with pytest.raises(SystemExit) as exc:
+        mini.main()
+    assert exc.value.code == 2
+    error = capsys.readouterr().err
+    assert f"invalid_{target}_plist" in error
+    assert "private" not in error and "Traceback" not in error
 
 
 def pause_native(root):
