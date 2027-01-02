@@ -84,7 +84,8 @@ def test_ha_units_and_staleness():
             "attributes": {"unit_of_measurement": unit, "state_class": "total_increasing"},
         }
 
-    for stale in (state("W", "nan", 0), state("W", "0", 700), state("A", "3", 1)):
+    for stale in (state("W", "nan", 0), state("W", "unavailable", 700),
+                  state("W", "5", -60), state("A", "3", 1)):
         assert not sockets.ha_readings([stale], NOW)
     assert sockets.ha_readings([state("Wh", "23", 0)], NOW)["sensor.plug"][1].kwh == 0.023
     assert sockets.ha_readings([state("kW", "1.2", 0)], NOW)["sensor.plug"][1].watts == 1200
@@ -256,12 +257,77 @@ def test_one_frozen_hub_measurement_never_becomes_ten_minutes_of_energy(store):
     for minute in range(1, 11):
         now = NOW + timedelta(minutes=minute)
         found = sockets.ha_readings([row], now)
-        if minute > 2:
-            assert not found
-        elif found:
-            store.record({uid: found[key][1]}, now.timestamp())
+        store.record({uid: found[key][1]}, now.timestamp())
     [device] = store.report(now, "day")["devices"]
     assert device["value"] is None and device["offline"]
+
+
+def _pair(watts, kwh, at):
+    """A plug behind a hub: only a changed value gets a new time."""
+    return [dict(entity_id="sensor.hall_" + kind, state=str(value), last_updated=at.isoformat(),
+                 attributes={"unit_of_measurement": unit, "state_class": "total_increasing"})
+            for kind, value, unit in (("power", watts, "W"), ("energy", kwh, "kWh"))]
+
+
+def test_a_plug_that_is_off_stays_online_and_counts_from_its_start(store):
+    """Smart plugs behind a hub say nothing for hours while the appliance is off."""
+    key, quiet = "pair:sensor.hall", NOW - timedelta(hours=8)
+    first = sockets.ha_readings(_pair(0, 0.924, quiet), NOW)[key][1]
+    assert (first.watts, first.kwh) == (0, 0.924)
+    assert first.at == quiet  # the device roles still see an old value
+    assert first.old_since(NOW.timestamp()) is None
+    uid = store.save(VALUES, "ha", key, None, first, NOW.timestamp())
+    for minute in range(1, 11):
+        now = NOW + timedelta(minutes=minute)
+        store.record({uid: sockets.ha_readings(_pair(0, 0.924, quiet), now)[key][1]},
+                     now.timestamp())
+    [device] = store.report(now, "day")["devices"]
+    assert not device["offline"] and device["value"] == 0
+    later = now + timedelta(minutes=1)
+    store.record({uid: sockets.ha_readings(_pair(1200, 0.934, later), later)[key][1]},
+                 later.timestamp())
+    with store.connection() as db:
+        assert [r[0] for r in db.execute(
+            "SELECT energy FROM plug_intervals WHERE energy>0")] == pytest.approx([0.01])
+
+
+def test_a_steady_load_is_shown_for_a_while_but_never_counted_from_an_old_value(store):
+    key = "pair:sensor.hall"
+    uid = store.save(VALUES, "ha", key, None, Reading(60, 1, at=NOW, counter_at=NOW),
+                     NOW.timestamp())
+    for minutes, offline in ((5, False), (9, False), (20, True)):
+        now = NOW + timedelta(minutes=minutes)
+        store.record({uid: sockets.ha_readings(_pair(60, 1, NOW), now)[key][1]}, now.timestamp())
+        [device] = store.report(now, "day")["devices"]
+        assert device["offline"] is offline and not device["value"]
+
+
+def test_use_before_the_link_is_not_counted(store):
+    """The counter was quiet for hours, then the appliance starts and the plug is linked."""
+    key, quiet = "pair:sensor.hall", NOW - timedelta(hours=8)
+    power, energy = _pair(60, 1, NOW)[0], _pair(60, 1, quiet)[1]
+    uid = store.save(VALUES, "ha", key, None, sockets.ha_readings([power, energy], NOW)[key][1],
+                     NOW.timestamp())
+    later = NOW + timedelta(minutes=5)
+    store.record({uid: sockets.ha_readings(_pair(60, 1.005, later), later)[key][1]},
+                 later.timestamp())
+    with store.connection() as db:
+        assert db.execute("SELECT min(slot) FROM plug_intervals").fetchone()[0] >= (
+            NOW.timestamp() - 900)
+
+
+def test_a_change_during_a_slow_poll_is_not_lost(store):
+    def power(watts, at):
+        return sockets.ha_readings(_pair(watts, 1, at)[:1], asked)["pair:sensor.hall"][1]
+
+    asked = NOW
+    uid = store.save(VALUES, "ha", "pair:sensor.hall", None, power(0, NOW), NOW.timestamp())
+    asked = NOW + timedelta(seconds=60)
+    store.record({uid: power(0, NOW)}, asked.timestamp() + 8)  # other brands answered slowly
+    changed = asked + timedelta(seconds=4)
+    asked += timedelta(seconds=60)
+    store.record({uid: power(500, changed)}, asked.timestamp())
+    assert store.report(asked, "now")["devices"][0]["value"] == 500
 
 
 def test_paired_hub_counters_keep_their_own_time(store):

@@ -259,7 +259,8 @@ class Plugs:
             mine = [t for t in targets if t["platform"] == platform]
             found = await adapter.discover(await self.secrets(mine))
             options = []
-            for key, (label, reading, locked) in list(found.items())[:256]:
+            for key, entry in list(found.items())[:256]:
+                label, reading, locked, detail, other = entry
                 ident = secrets.token_hex(16)
                 # The plug being replaced may be this same one, now without its hub.
                 others = [t for t in targets if t["id"] != body.target]
@@ -277,6 +278,9 @@ class Plugs:
                         kwh=reading.kwh,
                         usable=locked or reading.usable,
                         locked=locked,
+                        detail=detail,
+                        other=other,
+                        old=reading.old_since(time.time()) is not None,
                         ip=self.address(platform, key),
                         linked=next((t["id"] for t in targets if t["platform"] == platform
                                      and t["source"] == key), ""),
@@ -351,7 +355,10 @@ class Plugs:
                 raise HTTPException(409, "duplicate")
             item.update(reading=reading, ts=time.time())
             if body.action == "check":
-                return dict(watts=reading.watts, kwh=reading.kwh)
+                # An older value that may have changed since: say when it was measured.
+                old = reading.old_since(item["ts"])
+                return dict(watts=reading.watts, kwh=reading.kwh,
+                            **({"since": old.isoformat()} if old else {}))
         if "reading" not in item or time.time() - item["ts"] > 150:
             raise HTTPException(409, "expired")
         access = (platform, source, item["token"], item["reading"], item["ts"])
