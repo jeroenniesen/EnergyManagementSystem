@@ -120,8 +120,9 @@ python3 -m ems.supervisor container schedule --sequence 1
 
 ## Failure boundaries and retention
 
-Only a watch-only Core with a configuration lock accepts the private drain
-request inside its own container. After a clean exit, the original storage is
+The pilot profiles require a watch-only configuration lock before accepting the private drain
+request inside Core. A [migrated Mini](mac-mini-migratie.md) requires a watch-only boot and
+explicit saved watch-only and operational-off settings. Active control blocks the drain. After a clean exit, the original storage is
 kept intact. The networkless reader mounts it read-only, copies the full data
 directory including WAL and keys, creates a SQLite backup and checks integrity,
 migrations and secret readability on the copy. A second disposable SQLite snapshot and the settings key are used for a real

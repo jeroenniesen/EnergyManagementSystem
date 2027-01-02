@@ -1,5 +1,7 @@
 # EMS op de Mac mini testen naast een draaiende installatie
 
+De volgende stap na deel A is de [afzonderlijke migratieproef voor bestaande installaties](mac-mini-migratie.md).
+
 Gebruik **deel A** om EMS Core, de Supervisor, de updates en het herstel op dezelfde Mac mini te testen. De scripts bouwen tijdelijke containers en ruimen die na afloop op. De huidige energieregeling blijft draaien. Met **deel B** kun je daarna desgewenst een aparte proefinstallatie bewaren.
 
 De proef gebruikt fictieve gegevens. De containers draaien zonder netwerk, gepubliceerde poorten of toegang tot de relay en apparaten. Voor het ophalen van de code, afhankelijkheden en basisimages is wel internet nodig.

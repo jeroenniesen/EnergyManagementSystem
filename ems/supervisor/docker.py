@@ -76,7 +76,7 @@ class Installation:
         if (
             not re.fullmatch("[0-9a-f]{32}", self.key)
             or not IMAGE.fullmatch(self.image)
-            or self.profile not in ("isolated", "local")
+            or self.profile not in ("isolated", "local", "mini")
             or not self.daemon
         ):
             raise Blocked("invalid_installation")
@@ -92,6 +92,9 @@ class Installation:
     def spec(self) -> dict:
         local = self.profile == "local"
         ports = {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18080"}]} if local else {}
+        mini = self.profile == "mini"
+        if mini:
+            ports = {"8080/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8080"}]}
         config = "container-watch" if local else "pilot"
         return {
             "Image": self.image,
@@ -101,13 +104,15 @@ class Installation:
             "Entrypoint": ["/app/.venv/bin/python", "-m", "ems.main"],
             "Cmd": [],
             "Env": [
-                f"EMS_CONFIG_PATH=/app/scripts/{config}.yaml",
+                "EMS_CONFIG_PATH=/app/config.yaml"
+                if mini
+                else f"EMS_CONFIG_PATH=/app/scripts/{config}.yaml",
                 f"EMS_DB_PATH={DATA}/ems.sqlite",
                 "EMS_SUPERVISED=1",
                 "EMS_CONTAINER_MANAGED=1",
-                "EMS_REMOTE_PORT=off",
+                "EMS_REMOTE_PORT=8081" if mini else "EMS_REMOTE_PORT=off",
                 "PYTHONDONTWRITEBYTECODE=1",
-                "EMS_SUPPLIER_PRESETS_OFFLINE=1",
+                "EMS_MINI_HANDOVER=1" if mini else "EMS_SUPPLIER_PRESETS_OFFLINE=1",
             ],
             "Healthcheck": {
                 "Test": ["CMD", "/app/.venv/bin/python", "-c", HEALTH],
@@ -122,7 +127,7 @@ class Installation:
                 "CapDrop": ["ALL"],
                 "SecurityOpt": ["no-new-privileges:true"],
                 "RestartPolicy": {"Name": "no"},
-                "NetworkMode": "bridge" if local else "none",
+                "NetworkMode": "bridge" if local or mini else "none",
                 "PortBindings": ports,
                 "LogConfig": {"Type": "local", "Config": {"max-size": "5m", "max-file": "2"}},
             },
@@ -155,6 +160,8 @@ class Docker:
             or (image["Config"].get("Labels") or {}).get("org.ems.core.protocol") != "1"
         ):
             raise Blocked("unsupported_image")
+        if i.profile == "mini" and image["Config"]["Labels"].get("org.ems.mini") != "1":
+            raise Blocked("unsupported_handover")
         if trial and image["Config"]["Labels"].get("org.ems.trial") != "full-1":
             raise Blocked("unsupported_trial")
 

@@ -32,8 +32,20 @@ def claim(database: Path) -> int:
     path = database.with_name(database.name + ".owner")
     inherited = os.environ.pop("EMS_OWNER_FD", None)
     if inherited is None:
-        return lock(path)
-    fd = int(inherited)
+        fd = lock(path)
+    else:
+        fd = inherited_lock(path, int(inherited))
+    # Check after obtaining the writer lock so a concurrent transfer cannot race startup.
+    try:
+        if os.path.lexists(str(database) + ".handed-over"):
+            raise RuntimeError("Core has moved to the managed container")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def inherited_lock(path: Path, fd: int) -> int:
     os.set_inheritable(fd, False)
     if not os.path.samestat(path.stat(follow_symlinks=False), os.fstat(fd)):
         raise RuntimeError("wrong database owner")

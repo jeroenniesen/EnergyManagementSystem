@@ -2325,7 +2325,9 @@ def create_app(
         from ems.runtime.maintenance import listen
         maintenance = await listen(
             control, _app.state, str(store.db_path) if store else "",
-            locked=bool(store and dry_run and config_dry_run),
+            locked=bool(store and dry_run and (
+                config_dry_run or os.getenv("EMS_MINI_HANDOVER") == "1"
+            )),
         )
         try:
             if channel := getattr(_app.state, "supervisor", None):

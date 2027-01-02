@@ -1,0 +1,184 @@
+"""Private, networkless handover worker. Never open a live host database in Core."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import sys
+from contextlib import closing
+from dataclasses import replace
+from importlib.metadata import version
+from pathlib import Path
+from typing import BinaryIO
+
+from ems import roles
+from ems.config import load_config
+from ems.remote.state import RemoteState
+from ems.runtime.supervisor_probe import check_copy
+from ems.runtime.trial_boot import full_boot
+from ems.sources.vehicle_tibber import TibberVehicle
+
+FAILURES = {
+    31: "transfer_version_space_or_integrity",
+    32: "configuration_identity_or_keys",
+    33: "observation_mode_setup",
+    34: "offline_startup_check",
+}
+DB = "ems.sqlite"
+FILES = (
+    DB,
+    "config.yaml",
+    "secrets/settings.key",
+    "secrets/apns_key.p8",
+    "secrets/tibber-vehicle.json",
+    "secrets/remote/relay_ed25519.key",
+    "secrets/remote/tls.key",
+    "secrets/remote/tls_backup.key",
+    "secrets/remote/state.json",
+)
+BLOCK = 1024**2
+
+
+def manifest(folder: Path) -> dict:
+    entries = {}
+    for path in folder.rglob("*"):
+        name = path.relative_to(folder).as_posix()
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise ValueError("unexpected storage entry")
+        if path.is_dir() or name in (DB + "-shm", DB + "-wal", ".DS_Store"):
+            continue
+        if name not in FILES or (name != DB and path.stat().st_size > BLOCK):
+            raise ValueError("unsupported file")
+        with path.open("rb") as src:
+            entries[name] = [path.stat().st_size, hashlib.file_digest(src, "sha256").hexdigest()]
+    return entries
+
+
+def send_copy(folder: Path, stream: BinaryIO, release: str) -> None:
+    entries = manifest(folder)
+    stream.write(json.dumps([release, entries]).encode() + b"\n")
+    for name in FILES:
+        if name in entries:
+            with (folder / name).open("rb") as src:
+                shutil.copyfileobj(src, stream, BLOCK)
+
+
+def receive_copy(stream: BinaryIO, target: Path, release: str) -> None:
+    if any(target.iterdir()):
+        raise ValueError("nonempty volume")
+    source_version, files = json.loads(stream.readline(4096))
+    if source_version != release or not {DB, "config.yaml"} <= files.keys() <= set(FILES):
+        raise ValueError("incompatible transfer")
+    if shutil.disk_usage(target).free < files[DB][0] * 3 + 128 * BLOCK:
+        raise ValueError("space")
+    for name in FILES:
+        if name not in files:
+            continue
+        length, expected = files[name]
+        if type(length) is not int or length <= 0 or (name != DB and length > BLOCK):
+            raise ValueError("size")
+        path = target / name
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        digest = hashlib.sha256()
+        with path.open("xb") as out:
+            os.fchmod(out.fileno(), 0o600)
+            while length:
+                chunk = stream.read(min(BLOCK, length))
+                if not chunk:
+                    raise ValueError("incomplete")
+                out.write(chunk)
+                digest.update(chunk)
+                length -= len(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+        if digest.hexdigest() != expected:
+            raise ValueError("content mismatch")
+    if stream.read(1):
+        raise ValueError("trailing data")
+
+
+def validate(folder: Path, starter: Path) -> None:
+    config = load_config(folder / "config.yaml")
+    default = load_config(starter)
+    if (
+        config.dry_run
+        or default.dry_run
+        or config.dev_mode != "live"
+        or default.yaml_dry_run is not None
+        or replace(config, yaml_dry_run=None) != default
+    ):
+        raise ValueError("custom host configuration")
+    check_copy(folder, starter)
+    db_path = folder / DB
+    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+        if not db.execute("SELECT 1 FROM users WHERE role='admin' AND disabled=0").fetchone():
+            raise ValueError("no active administrator")
+        prefs = dict(db.execute("SELECT key,value FROM settings"))
+        if json.loads(prefs.get("notify.apns_key_path", '""')):
+            raise ValueError("external push key")
+        if (
+            json.loads(prefs.get("notify.apns_key_id", '""'))
+            and not (folder / "secrets/apns_key.p8").is_file()
+        ):
+            raise ValueError("missing push key")
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise ValueError("integrity")
+    remote = RemoteState(folder)
+    if remote.damaged():
+        raise ValueError("remote state")
+    if remote.load():
+        remote.relay_public_key()
+        remote.pins()
+    grant = folder / "secrets/tibber-vehicle.json"
+    if grant.exists():
+        if not (folder / "secrets/settings.key").is_file():
+            raise ValueError("missing vehicle key")
+        TibberVehicle(grant, db_path=str(db_path))._load()
+
+
+def watch_only(db_path: Path) -> None:
+    # Preserve the pairing identity and consent, never carry control or cached instructions.
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for name in ("remote_pairing_codes", "overrides", "control_state", "push_deferred"):
+            if name in tables:
+                db.execute(f"DELETE FROM {name}")
+        db.execute("DELETE FROM auth_tokens WHERE kind='session'")
+        if "runtime_state" in tables:
+            db.execute(
+                "DELETE FROM runtime_state WHERE key LIKE 'override.%' OR key IN "
+                "('control.go_live_at','control.live_watch_since','charge_goal.progress')"
+            )
+            roles.reset_after_restore(db)
+        elif "plug_details" in tables:
+            db.execute("UPDATE plug_details SET switching=0")
+        db.executemany(
+            "INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)",
+            [("control.dry_run", "true"), ("control.operational", "false")],
+        )
+
+
+def main() -> None:
+    os.umask(0o077)
+    data = Path("/var/lib/ems")
+    # Report only the step. Never forward a traceback containing personal data.
+    stage = 31
+    try:
+        receive_copy(sys.stdin.buffer, data, version("ems"))
+        stage = 32
+        validate(data, Path("/app/config.yaml"))
+        stage = 33
+        (data / "config.yaml").unlink()
+        watch_only(data / DB)
+        stage = 34
+        full_boot(data)
+    except Exception:
+        raise SystemExit(stage) from None
+
+
+if __name__ == "__main__":
+    main()

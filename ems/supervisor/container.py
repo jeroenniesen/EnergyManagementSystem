@@ -1,4 +1,4 @@
-"""Host-side reconciliation for a single watch-only Core, independent of the Docker VM."""
+"""Host-side reconciliation for one managed Core, independent of the Docker VM."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import signal
 import sqlite3
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
@@ -33,7 +34,16 @@ def runtime(home: Path) -> Docker:
     return adapter
 
 
-def prepare(home: Path, engine: Engine, image: str, profile: str) -> Docker:
+def prepare(
+    home: Path,
+    engine: Engine,
+    image: str,
+    profile: str,
+    *,
+    transfer: Callable[[Docker], None] | None = None,
+) -> Docker:
+    if (profile == "mini") != (transfer is not None):
+        raise Blocked("use_mini_handover")
     install = Installation(uuid.uuid4().hex, image, profile, engine.request("GET", "/info")["ID"])
     adapter = Docker(engine, install)
     adapter.verify_image()
@@ -53,6 +63,9 @@ def prepare(home: Path, engine: Engine, image: str, profile: str) -> Docker:
         updates.initialize(db)
         record(db, "provisioning", slot="container")
         adapter.provision()
+        if transfer:
+            # Import into an empty volume before creating any network-capable container.
+            transfer(adapter)
         recreate(db, adapter)
     return adapter
 
@@ -75,6 +88,17 @@ def recreate(db: sqlite3.Connection, adapter: Docker) -> None:
     record(db, "prepared", reset=True)
 
 
+def transferred(home: Path) -> bool:
+    try:
+        meta = json.loads((home / "installation.json").read_bytes())["installation"]
+        if meta["profile"] != "mini":
+            return True
+        marker = Path((home / "native-marker").read_text())
+        return not marker.is_symlink() and marker.read_text() == meta["key"]
+    except (OSError, KeyError, ValueError):
+        return False
+
+
 def command(home: Path, action: str) -> None:
     try:
         fd = lock(home / "maintenance.lock")
@@ -87,6 +111,8 @@ def command(home: Path, action: str) -> None:
 
 
 def _command(home: Path, action: str) -> None:
+    if action != "stop" and not transferred(home):
+        raise Blocked("handover_incomplete")
     if (home / "updates").exists():
         with closing(database(home)) as db:
             if updates.state(db)["phase"] in ("draining", "trial", "rollback"):
@@ -154,6 +180,10 @@ class Manager(Supervisor):
         except BlockingIOError:
             return "maintenance"
         try:
+            if self.adapter.install.profile == "mini" and not transferred(self.home):
+                # Never auto-start after retirement. Still let an operator stop a running Core.
+                if db.execute("SELECT desired FROM controller").fetchone()[0] != "stopped":
+                    return "handover_incomplete"
             previous = self.adapter.install.key
             updates.active(db, self.adapter)
             if self.adapter.install.key != previous:

@@ -1,5 +1,7 @@
 # Managed Core container · phase 74.5
 
+For the separate same-version migration of a standard Mac installation, see the [Mac mini handover guide](mac-mini-migratie.md).
+
 The Mac reference setup and future Linux appliance use the same Dockerfile and
 host-side Python Supervisor. This pilot creates a **new watch-only installation**.
 The [native Mac pilot](supervisor.md) remains available. Leave an existing production
