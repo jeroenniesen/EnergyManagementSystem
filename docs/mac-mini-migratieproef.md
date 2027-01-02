@@ -2,7 +2,7 @@
 
 Voer uitsluitend de onderstaande test uit in een nieuwe tijdelijke map. Gebruik fictieve gegevens. Laat de productiecheckout, LaunchAgents, bestaande Docker-resources, EMS-configuratie, accuregeling en telefoons ongemoeid. Gebruik geen productiegegevens of geheimen. Start geen echte overdracht. Schakel niets in of uit op de installatie. Tibber en Elke nacht vol blijven zoals ze zijn.
 
-Gebruik voor deze proef de gepubliceerde v0.51.1. Controleer vooraf of de release beschikbaar is en vergelijk de commit met de commit van de geslaagde Release-workflow op GitHub. De bouw vereist toegang tot GitHub, de dependencybronnen en de basisimages. De testcontainers hebben geen netwerk en publiceren geen poorten.
+Gebruik voor deze proef de gepubliceerde v0.51.2. Controleer vooraf of de release beschikbaar is en vergelijk de commit met de commit van de geslaagde Release-workflow op GitHub. De bouw vereist toegang tot GitHub, de dependencybronnen en de basisimages. De testcontainers hebben geen netwerk en publiceren geen poorten.
 
 Open een nieuwe shell. Gebruik de bestaande lokale Docker Desktop, uv, Git en Python 3.12. Gebruik geen sudo. Stop bij de eerste fout.
 
@@ -26,7 +26,7 @@ proef="$(mktemp -d "$HOME/ems-migratieproef.XXXXXXXX")"
 git -C "$proef" init -q
 cd "$proef"
 git remote add origin https://github.com/jeroenniesen/EnergyManagementSystem.git
-git fetch --depth 1 origin refs/tags/v0.51.1
+git fetch --depth 1 origin refs/tags/v0.51.2
 git checkout --detach FETCH_HEAD
 git rev-parse HEAD
 test -z "$(git status --porcelain)"

@@ -5,6 +5,12 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.51.2] - 2027-01-02
+
+- Mac mini migration preserves the relay push counter and skips Finder metadata.
+  Rehearsals check a consistent database snapshot while recording continues.
+  Source errors identify the failed check without printing file names or values.
+
 - Every device has its own page on the web: tap it under **All devices** to see the
   reading, change its settings and manage its connection. Changes save at once.
   The old settings pages keep working.
