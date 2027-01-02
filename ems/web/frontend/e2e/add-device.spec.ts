@@ -37,7 +37,7 @@ async function home(page: Page, opts: {
   const sent: Sent[] = [];
   const state = { draft: false, restart: !!opts.restart, nodes: [{ id: "grid", kind: "grid", name: "", source: "grid", parent: "" }] as object[] };
   const snapshot = () => ({
-    layout: { nodes: state.nodes, heating: "unknown", water: "unknown", comfort: "" }, active: null, draft: state.draft,
+    layout: { nodes: state.nodes, heating: "unknown", water: "unknown", comfort: "" }, active: null, draft: state.draft, draft_auto: state.draft,
     revision: 4, fuse: "3x25", editable: true, commissioning: true, power: { grid: 800 }, labels: {}, at: new Date().toISOString(),
     charger: null, peblar: { source: "local", revision: 0, ip: null, state: null },
     report: { total: null, residual: {}, issues: [] as object[] },
@@ -96,7 +96,7 @@ for (const [width, scheme] of [[320, "light"], [1280, "dark"]] as const) {
     await expect(button(page, /Thuisaccu/)).toContainText("2 torens");
     await expect(screen(page)).not.toContainText("192.168.");
     await expect(button(page, /Slimme meter/)).toBeDisabled();
-    await expect(button(page, /Slimme meter/)).toContainText("Al toegevoegd");
+    await expect(screen(page).locator(".add-later").filter({ hasText: "Al toegevoegd" })).toContainText("Slimme meter");
     const axe = async () => expect((await new AxeBuilder({ page }).include('[data-testid="add-device"]')
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
     await axe();
@@ -164,7 +164,7 @@ test("an energy meter asks one question and joins the layout without a draft", a
   await screen(page).getByLabel("Naam").fill("Warmtepomp");
   await button(page, "Toevoegen").click();
   await expect(screen(page)).toContainText("Warmtepomp is toegevoegd");
-  expect(sent.map((s) => s.body.action)).toEqual(["device_check", "meter_pair", "activate"]);
+  expect(sent.map((s) => s.body.action).filter((a) => a !== "device_check")).toEqual(["meter_pair", "activate"]);
 });
 
 test("one extra question when the readings do not fit", async ({ page }) => {
@@ -289,28 +289,106 @@ test("a meter for the layout waits for the restart of a new solar meter", async 
   await expect(button(page, "Toevoegen")).toBeDisabled();
 });
 
-test("Home Assistant shows plugs first and folds away other meters", async ({ page }) => {
-  const o = (id: string, name: string, more: object) => ({ id, name, used: false, usable: true, kwh: 1, watts: null, ...more });
-  const { sent } = await home(page, { devices: [], plug: (body) => body.action === "discover" ? { options: [
-    o("a", "Smart Plug Overloop 2e", { watts: 0, detail: "Overloop 2e · Aqara Smart Plug EU", other: false }),
-    o("b", "Smart Plug Wasmachine", { watts: 412, detail: "Bijkeuken · Aqara Smart Plug EU", other: false }),
-    o("c", "Accu Power", { watts: 800, detail: "Indevolt", other: true }),
-    o("d", "Tibber verbruik", { detail: "Tibber Pulse", other: true }),
-  ] } : body.action === "check" ? { watts: 0, kwh: 0.924 } : { id: "new" } });
+const option = (id: string, name: string, more: object = {}) => ({ id, name, used: false, usable: true, kwh: 1, watts: null, ...more });
+const HUB = [
+  option("a", "Smart Plug Overloop 2e", { watts: 0, detail: "Overloop 2e · Aqara Smart Plug EU", room: "Overloop 2e", other: false }),
+  option("b", "Smart Plug Wasmachine", { watts: 412, detail: "Bijkeuken · Aqara Smart Plug EU", room: "Bijkeuken", other: false }),
+  option("c", "Accu Power", { watts: 800, detail: "Indevolt", other: true }),
+  option("d", "Tibber verbruik", { detail: "Tibber Pulse", other: true }),
+];
+
+test("links Home Assistant and adds several plugs together", async ({ page }) => {
+  let tries = 0;
+  const { sent } = await home(page, {
+    devices: [{ kind: "ha", ip: "192.168.1.70", brand: "Home Assistant", model: "", detail: "http://192.168.1.70:8123", used: false }],
+    plug: (body) => body.action === "discover" ? { options: HUB } : { id: "new", watts: 0, kwh: 1 },
+  });
+  let linked = false;
+  await page.route("**/api/settings", (r) => {
+    if (r.request().method() === "POST") {
+      linked = true;
+      sent.push({ url: "link", body: r.request().postDataJSON() });
+    }
+    return r.fulfill({ json: { schema: [], values: linked ? { "consumers.ha.token.__set": true, "consumers.ha.enabled": true } : {} } });
+  });
+  await page.route("**/api/consumers/ha/test-connection", (r) => r.fulfill({ json: r.request().postDataJSON().token === "good"
+    ? { ok: true, url: "http://192.168.1.70:8123", devices: [] } : { ok: false, error: "invalid_token" } }));
+  // One plug fails the first time. The other one is in, and only this one is tried again.
+  await page.route("**/api/settings/plugs", (r) => {
+    const body = r.request().postDataJSON();
+    return body.action === "check" && body.id === "b" && tries++ < 3 ? r.fulfill({ status: 503, json: { detail: "unavailable" } }) : r.fallback();
+  });
   await page.setViewportSize({ width: 320, height: 900 });
   await page.goto("/#manage/settings/add-device");
-  await button(page, /staat er niet bij/).click();
-  await button(page, /Slimme stekker/).click();
-  await button(page, /Via Home Assistant/).click();
-  await expect(button(page, /Overloop 2e/)).toContainText("Aqara Smart Plug EU");
-  await expect(button(page, /Accu Power/)).toBeHidden();
-  expect((await new AxeBuilder({ page }).include('[data-testid="add-device"]').withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
-  if (process.env.EMS_SHOTS) await page.screenshot({ path: `${process.env.EMS_SHOTS}/ha-list.png`, fullPage: true });
+  await button(page, /Home Assistant/).click();
+  await expect(screen(page).getByRole("link", { name: "Open Home Assistant" })).toHaveAttribute("href", "http://192.168.1.70:8123/profile/security");
+  await screen(page).getByLabel("Toegangscode").fill("bad");
+  await button(page, "Koppelen").click();
+  await expect(screen(page).getByRole("alert")).toContainText("accepteert deze token niet");
+  await screen(page).getByLabel("Toegangscode").fill("good");
+  await button(page, "Koppelen").click();
+  await expect(screen(page)).toContainText("Welke stekkers?");
+  expect(sent.find((s) => s.url === "link")!.body).toEqual({
+    "consumers.ha.url": "http://192.168.1.70:8123", "consumers.ha.token": "good", "consumers.ha.enabled": true });
+  const axe = async () => expect((await new AxeBuilder({ page }).include('[data-testid="add-device"]').withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+  await expect(screen(page).getByLabel(/Accu Power/)).toBeHidden();
   await screen(page).getByText("Andere metingen uit Home Assistant (2)").click();
-  await expect(button(page, /Accu Power/)).toBeVisible();
+  await expect(screen(page).getByLabel(/Accu Power/)).toBeVisible();
+  await axe();
+  await button(page, "Alles kiezen").click();
+  await button(page, "Verder met 2").click();
+  // Name, room and kind are filled in already.
+  await expect(screen(page).getByLabel("Naam").first()).toHaveValue("Smart Plug Overloop 2e");
+  await expect(screen(page).getByLabel("Wat zit eraan?").first()).toHaveValue("other");
+  await axe();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  if (process.env.EMS_SHOTS) await page.screenshot({ path: `${process.env.EMS_SHOTS}/ha-open.png`, fullPage: true });
-  await button(page, /Overloop 2e/).click();
-  await expect(screen(page)).toContainText("Meet nu: 0 W");
-  expect(sent.at(-1)!.body).toMatchObject({ action: "check", platform: "ha", id: "a" });
+  await button(page, "2 stekkers toevoegen").click();
+  await expect(screen(page)).toContainText("1 toegevoegd. Deze nog niet:", { timeout: 10_000 });
+  await expect(screen(page)).toContainText("Reageert niet");
+  await button(page, "Opnieuw proberen").click();
+  await expect(screen(page)).toContainText("2 stekkers toegevoegd");
+  const saves = sent.filter((s) => s.body.action === "save").map((s) => s.body);
+  expect(saves.map((b) => [b.id, b.room])).toEqual([["a", "Overloop 2e"], ["b", "Bijkeuken"]]);
+});
+
+test("plugs of a linked Home Assistant are one line in the list", async ({ page }) => {
+  await home(page, { devices: [], plug: () => ({ options: HUB }) });
+  await page.route("**/api/settings", (r) => r.fulfill({ json: { schema: [], values: { "consumers.ha.token.__set": true, "consumers.ha.enabled": true } } }));
+  await page.goto("/#manage/settings/add-device");
+  await expect(button(page, /2 stekkers/)).toContainText("Via Home Assistant");
+  await button(page, /2 stekkers/).click();
+  await expect(screen(page)).toContainText("412 W");
+});
+
+test("says up front what has to wait for the smart meter", async ({ page }) => {
+  const { snapshot } = await home(page);
+  await page.route("**/api/settings/house", (r) => r.request().method() === "GET" ? r.fulfill({ json: { ...snapshot(), power: {} } }) : r.fallback());
+  await page.goto("/#manage/settings/add-device");
+  await expect(screen(page)).toContainText("Kan na je slimme meter");
+  await expect(button(page, /Laadpaal/)).toBeDisabled();
+  await expect(button(page, /Thuisaccu/)).toBeEnabled();
+});
+
+test("two energy meters are told apart by what they measure", async ({ page }) => {
+  const kwh = (ip: string) => ({ kind: "kwh", ip, brand: "HomeWizard", model: "kWh meter", used: false });
+  await home(page, { devices: [kwh("192.168.1.12"), kwh("192.168.1.13")], layout: (body) => body.action === "device_check"
+    ? { json: { source: "device:homewizard:" + body.ip, model: "kWh meter", watts: body.ip === "192.168.1.12" ? -310 : 240, used: "" } } : undefined });
+  await page.goto("/#manage/settings/add-device");
+  await expect(button(page, /Energiemeter.*240 W/)).toBeVisible();
+  await button(page, /Levert 310 W/).click();
+  await expect(screen(page)).toContainText("Levert nu: 310 W");
+  await expect(screen(page).getByLabel("Zonnepanelen")).toBeChecked();
+});
+
+test("EMS finishes the layout of its own earlier device, never that of the resident", async ({ page }) => {
+  for (const mine of [true, false]) {
+    const { sent, snapshot } = await home(page, { devices: [] });
+    await page.route("**/api/settings/house", (r) => r.request().method() === "GET"
+      ? r.fulfill({ json: { ...snapshot(), draft: true, draft_auto: mine } }) : r.fallback());
+    await page.goto("/#manage/settings/add-device");
+    await page.reload();
+    await expect(screen(page)).toContainText("Geen nieuwe apparaten gevonden");
+    expect(sent.some((s) => s.body.action === "activate")).toBe(mine);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
 });

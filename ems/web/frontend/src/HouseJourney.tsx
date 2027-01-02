@@ -16,7 +16,7 @@ export function HouseJourney({home,dirty,inspect,review,reload}:{
   const [conflict,changed]=useState(false);
   const {step,kinds,revision}=state;
   const labels:Record<string,string>={
-    p1:tr("Netmeter","Grid meter")+" · HomeWizard P1",
+    p1:tr("Slimme meter","Smart meter")+" · HomeWizard P1",
     kwh:tr("Energiemeter","Energy meter")+" · HomeWizard kWh",
     battery:tr("Thuisaccu","Home battery")+" · Indevolt",
     charger:tr("Laadpaal","Charger")+" · Peblar Business",
@@ -81,7 +81,7 @@ export function HouseJourney({home,dirty,inspect,review,reload}:{
       <small>{tr("Hoofdaansluiting","Grid connection")} · {home.fuse==="unset"?tr("Onbekend","Unknown"):home.fuse}</small>
     </>}
     {(step==="verify"||step==="review")&&<>
-      {step==="review"&&<p>{tr("Netmeter","Grid meter")} · {home.power.grid==null||!home.at?tr("Geen meting","No reading"):home.power.grid+" W"}</p>}
+      {step==="review"&&<p>{tr("Slimme meter","Smart meter")} · {home.power.grid==null||!home.at?tr("Geen meting","No reading"):home.power.grid+" W"}</p>}
       {home.at&&<small>{tr("Gemeten op","Measured at")} {new Date(home.at).toLocaleString()}</small>}
       {!conflict&&<button type="button" className="hh-link" onClick={refresh}>{tr("Metingen vernieuwen","Refresh readings")}</button>}
     </>}

@@ -445,9 +445,10 @@ def ha_found(readings, devices, states):
             attrs = states[switch].get("attributes") or {}
             label = text(attrs.get("friendly_name"), 64) or label
         area = (devices.get(source) or {}).get("area")
+        room = "" if area == "None" else text(area)
         model = reading.details.model if reading.details else ""
-        found[source] = Found(label, reading, other=not plug, detail=" · ".join(
-            x for x in ("" if area == "None" else text(area), model) if x))
+        found[source] = Found(label, reading, other=not plug, room=room, detail=" · ".join(
+            x for x in (room, model) if x))
     return dict(sorted(found.items(), key=lambda i: (i[1].other, i[1].label.casefold())))
 
 

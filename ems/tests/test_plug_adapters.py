@@ -554,6 +554,7 @@ async def test_home_assistant_lists_plugs_before_other_meters(admin):
     assert len(rest) == 5 and all(found[k].other for k in rest)
     if admin:
         assert found[first].detail == "Overloop 2e · Aqara Smart Plug EU"
+        assert found[first].room == "Overloop 2e"
 
 
 def test_power_strip_switch_is_never_guessed():

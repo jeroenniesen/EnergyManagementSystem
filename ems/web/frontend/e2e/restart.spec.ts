@@ -97,14 +97,14 @@ test.describe("Apply & restart", () => {
     // The save's post-success refetch now reports restart_pending:true -> the button appears.
     const applyBtn = page.getByTestId("restart-apply-button");
     await expect(applyBtn).toBeVisible();
-    await expect(applyBtn).toHaveText("Apply & restart");
+    await expect(applyBtn).toHaveText("Nu opnieuw starten");
 
     await applyBtn.click();
     const confirmPanel = page.getByTestId("restart-confirm-panel");
     await expect(confirmPanel).toBeVisible();
-    await expect(confirmPanel).toContainText("safe AUTO mode");
-    await expect(confirmPanel).toContainText("try again in a moment");
-    await expect(confirmPanel).toContainText("comes back on its own");
+    await expect(confirmPanel).toContainText("Nu opnieuw starten?");
+    await expect(confirmPanel).toContainText("Dan stopt dat laden");
+    await expect(confirmPanel).toContainText("De app komt vanzelf terug");
     await expect(page.getByTestId("restart-confirm")).toHaveClass(/btn-danger/);
 
     const loadPromise = page.waitForEvent("load");
@@ -125,7 +125,7 @@ test.describe("Apply & restart", () => {
 
     const hint = page.getByTestId("restart-manual-hint");
     await expect(hint).toBeVisible();
-    await expect(hint).toContainText("scripts/restart.sh");
+    await expect(hint).toContainText("Start de computer waarop EMS draait");
     await expect(page.getByTestId("restart-apply-button")).toHaveCount(0);
     await expect(page.getByTestId("restart-confirm-panel")).toHaveCount(0);
   });
@@ -159,7 +159,7 @@ test.describe("Apply & restart", () => {
 
     const toast = page.getByTestId("restart-busy-toast");
     await expect(toast).toBeVisible();
-    await expect(toast).toContainText("try again in a few seconds");
+    await expect(toast).toContainText("Probeer het zo opnieuw");
     // The button stays available for another try (the confirm panel closes back to it, not stuck).
     await expect(page.getByTestId("restart-apply-button")).toBeVisible();
     await expect(page.getByTestId("restart-confirm-panel")).toHaveCount(0);

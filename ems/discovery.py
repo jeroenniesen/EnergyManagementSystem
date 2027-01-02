@@ -49,7 +49,7 @@ CONCURRENCY = 96
 
 @dataclass(frozen=True)
 class FoundDevice:
-    kind: str  # "battery" | "p1" | "kwh" | "charger" | "plug" (only when asked for)
+    kind: str  # "battery" | "p1" | "kwh" | "charger" | "plug" | "ha" (last two when asked)
     ip: str
     brand: str  # "Indevolt" | "HomeWizard" | "Peblar" | "Shelly"
     model: str
@@ -194,6 +194,25 @@ def plugs_from_mdns(homewizard: list, shelly: list) -> list[FoundDevice]:
     return list(found.values())
 
 
+HA_MDNS = "_home-assistant._tcp.local"
+
+
+def ha_from_mdns(instances: list) -> list[FoundDevice]:
+    """Home Assistant on the home network. `detail` is the address the resident then confirms.
+
+    Built from the address and port only. The URL it announces itself can point anywhere."""
+    found = {}
+    for inst in instances:
+        ip, port = getattr(inst, "ipv4", ""), getattr(inst, "port", 0) or 8123
+        try:
+            private = _is_private_v4(ipaddress.IPv4Address(ip))
+        except ValueError:
+            continue
+        if private:
+            found[ip] = FoundDevice("ha", ip, "Home Assistant", "", f"http://{ip}:{port}")
+    return list(found.values())
+
+
 # (ip, port) -> JSON body or None. Injected in tests.
 Probe = Callable[[str, int], Awaitable[object | None]]
 PortCheck = Callable[[str, int], Awaitable[bool]]
@@ -301,7 +320,12 @@ async def discover(
         except Exception as exc:
             _log.info("mDNS lookup for Shelly failed: %s", exc)
             shelly = []
-        return meters + plugs_from_mdns([*v1, *v2], shelly)
+        try:
+            hubs = ha_from_mdns(await asyncio.to_thread(browse, HA_MDNS))
+        except Exception as exc:
+            _log.info("mDNS lookup for Home Assistant failed: %s", exc)
+            hubs = []
+        return meters + plugs_from_mdns([*v1, *v2], shelly) + hubs
 
     tasks = [check(ip, port) for ip in hosts for port in (HOMEWIZARD_PORT, INDEVOLT_PORT)]
     results, mdns_devices = await asyncio.gather(
@@ -309,7 +333,7 @@ async def discover(
     devices = [r for r in results if isinstance(r, FoundDevice)]
     seen = {d.ip for d in devices}
     devices.extend(d for d in mdns_devices if d.ip not in seen)
-    order = {"battery": 0, "p1": 1, "kwh": 2, "charger": 3, "plug": 4}
+    order = {"battery": 0, "p1": 1, "kwh": 2, "charger": 3, "plug": 4, "ha": 5}
     devices.sort(key=lambda d: (order.get(d.kind, 9), ipaddress.IPv4Address(d.ip)))
     return {
         "devices": [d.to_dict() for d in devices],

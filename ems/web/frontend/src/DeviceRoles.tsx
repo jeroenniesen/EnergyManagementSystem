@@ -94,7 +94,7 @@ export function RolesView({ data, save, busy = false, note = "" }: {
         </p>
       )}
       <dl className="sp-rows">
-        <div><dt>{tr("Net", "Grid")}</dt><dd>{tr("Netmeter (P1)", "Grid meter (P1)")}</dd></div>
+        <div><dt>{tr("Net", "Grid")}</dt><dd>{tr("Slimme meter", "Smart meter")}</dd></div>
         <div><dt>{tr("Thuisaccu", "Home battery")}</dt><dd>Indevolt</dd></div>
         {!unreadable && (["solar", "ev"] as Role[]).map((role) => {
           const active = data[role] ?? stored[role];

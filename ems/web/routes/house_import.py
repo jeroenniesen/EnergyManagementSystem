@@ -37,6 +37,7 @@ def draft_record(record, layout, saved):
         **record,
         "revision": record.get("revision", 0) + 1,
         "draft_balancing": saved.get(BALANCE, False) is True,
+        "draft_auto": not record.get("draft") or record.get("draft_auto") is True,
         "draft": Layout.model_validate(layout.model_dump()).model_dump(),
     }
 

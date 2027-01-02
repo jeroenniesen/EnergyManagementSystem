@@ -55,7 +55,12 @@ def build_router(
             return legacy_pairing is not None and legacy_pairing(request)
         return _admin(request)
 
-    async def evidence(request):
+    async def evidence(request, fresh=False):
+        # A shared sample can be a minute old. Confirming a layout compares meters with each
+        # other, so read the house again next to the charger instead of refusing the layout.
+        at = cache.get("at")
+        if fresh and at is not None and (now_utc() - at).total_seconds() > 5:
+            cache["at"] = None
         devices = (
             await asyncio.to_thread(gather_consumers, appliances, settings)
             if appliances
@@ -177,7 +182,7 @@ def build_router(
             data["power"][source] = watts
 
     async def handle(request, change=None):
-        data = await evidence(request)
+        data = await evidence(request, fresh=bool(change and change.action == "activate"))
         # Read outside the transaction. Recheck the registry before using the results.
         initial = await storage.all() if storage else {}
         old = initial.get(KEY, {})
@@ -270,6 +275,7 @@ def build_router(
                 else:
                     record["draft_balancing"] = flag
                     record["draft"] = layout.model_dump() if change.action == "draft" else None
+                    record["draft_auto"] = False  # a resident worked on it
                 if record.get("meters"):
                     used = {
                         n.get(field)
@@ -306,6 +312,8 @@ def build_router(
                 "report": report,
                 "revision": revision,
                 "draft": record.get("draft") is not None,
+                # Only EMS added devices to this draft, so it may also finish it.
+                "draft_auto": bool(record.get("draft") and record.get("draft_auto")),
                 "active": current,
                 "since": record.get("since"),
             }

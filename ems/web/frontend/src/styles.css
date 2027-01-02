@@ -322,15 +322,30 @@ body {
   color: var(--error); border-color: rgba(220, 80, 80, 0.55);
   background: rgba(220, 80, 80, 0.12);
 }
-/* B-09: what EMS is doing (failsafe intent) — calm, not a live mode claim. */
-.alert-ems-doing { color: var(--muted); font-weight: 500; }
-/* "Is my home safe?" — a quiet, reassuring green line. "What can I do?" — a plain next step. */
-.alert-safe {
-  display: inline-flex; align-items: center; gap: 5px;
-  color: var(--green-text); font-weight: 500;
+/* One line per notice. The sentence and its button appear after a tap. */
+.alert-line {
+  margin: 0; padding: 0 14px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--panel-2);
+  color: var(--text); font-size: 0.9rem; line-height: 1.4;
 }
-.alert-safe svg { width: 13px; height: 13px; flex: none; }
-.alert-action { color: var(--text); font-weight: 500; }
+p.alert-line { padding: 11px 14px; color: var(--muted); }
+.alert-line > summary {
+  display: flex; align-items: center; gap: 10px; min-height: 44px;
+  cursor: pointer; font-weight: 600; list-style: none;
+}
+.alert-line > summary::-webkit-details-marker { display: none; }
+.alert-line > summary::before {
+  content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted);
+}
+.alert-line.alert-warning > summary::before { background: var(--amber); }
+.alert-line.alert-critical > summary::before { background: #d64545; }
+.alert-line > summary::after { content: "›"; margin-left: auto; color: var(--muted); rotate: 90deg; }
+.alert-line[open] > summary::after { rotate: -90deg; }
+.alert-line:is(.alert-warning, .alert-critical) { background: var(--panel-2); color: var(--text); }
+details.alert-line > p { margin: 0 0 12px 19px; color: var(--muted); }
+details.alert-line > button { margin: 0 0 12px 19px; }
+.alert-group { display: grid; gap: 8px; padding-bottom: 12px; }
+.alert-group .alert-line { background: var(--panel); }
 
 .grid {
   display: grid;

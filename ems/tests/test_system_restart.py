@@ -1188,6 +1188,23 @@ def test_restart_pending_tracks_control_dry_run_toggle(tmp_path, monkeypatch):
         assert c.get("/api/auth/me", headers=h).json()["restart_pending"] is True
 
 
+def test_home_assistant_only_needs_a_restart_for_chosen_appliances(tmp_path, monkeypatch):
+    """Smart plugs use the link at once. The appliance adapter is built at boot."""
+    monkeypatch.setenv("EMS_SUPERVISED", "1")
+    db = str(tmp_path / "ems.sqlite")
+    _seed_user(db, "admin", "pw12345678", "admin")
+    with TestClient(_full_app(db)) as c:
+        h = _login(c, "admin", "pw12345678")
+
+        def pending(values):
+            assert c.post("/api/settings", json=values, headers=h).status_code == 200
+            return c.get("/api/auth/me", headers=h).json()["restart_pending"]
+
+        assert not pending({"consumers.ha.url": "http://192.168.1.70:8123",
+                            "consumers.ha.token": "secret", "consumers.ha.enabled": True})
+        assert pending({"consumers.ha.device_ids": '["switch.washer"]'})
+
+
 def test_restart_pending_ignores_live_tagged_setting_changes(tmp_path, monkeypatch):
     monkeypatch.setenv("EMS_SUPERVISED", "1")
     db = str(tmp_path / "ems.sqlite")

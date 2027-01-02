@@ -226,11 +226,19 @@ def test_house_meter_fresh_pair_and_discard(live, monkeypatch):
         assert c.post(HOUSE, json=pair).is_success
         result = c.get(HOUSE).json()
         assert result["draft"] and result["layout"]["nodes"][-1]["source"] == source
+        assert result["draft_auto"]  # EMS made it, so EMS may finish it
         assert c.post(HOUSE, json=dict(pair, revision=result["revision"])).status_code == 409
         discarded = c.post(
             HOUSE, json=dict(action="discard", revision=result["revision"], layout=result["layout"])
         )
         assert discarded.is_success and source not in c.get(HOUSE).text
+        # A meter added to a layout the resident is working on does not make it EMS's own.
+        mine = c.get(HOUSE).json()
+        drafted = c.post(HOUSE, json=dict(
+            action="draft", revision=mine["revision"], layout=mine["layout"])).json()
+        assert c.post(HOUSE, json=dict(pair, revision=drafted["revision"])).is_success
+        result = c.get(HOUSE).json()
+        assert result["draft"] and not result["draft_auto"]
 
 
 def test_house_tower_preview_validates_address_and_preserves_settings(live, monkeypatch):

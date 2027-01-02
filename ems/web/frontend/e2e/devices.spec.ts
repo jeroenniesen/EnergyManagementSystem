@@ -22,7 +22,7 @@ const device = (id: string, kind: string, name: string, entities: unknown[], mor
 const overview = {
   demo: false, editable: true, appliances_pending: false,
   devices: [
-    device("grid", "grid", "Netmeter (P1)", [entity("power", "Vermogen", -420), entity("voltage_l1", "Spanning fase 1", 231, "V", true)]),
+    device("grid", "grid", "Slimme meter", [entity("power", "Vermogen", -420), entity("voltage_l1", "Spanning fase 1", 231, "V", true)]),
     device("solar", "solar", "Zonnepanelen", [entity("power", "Vermogen", null)], { state: "missing" }),
     device("plug-a", "plug", "Droger op zolder met een lange naam", [entity("power", "Vermogen", 85), entity("switch", "Schakelaar", null, "", true, w("Aan", "On"))], {
       brand: "Shelly", plug: "a", purpose: "appliance", switching: true,

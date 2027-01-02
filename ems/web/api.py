@@ -1342,7 +1342,10 @@ _RESTART_TAGGED_KEYS: tuple[str, ...] = tuple(
 
 
 def _restart_settings_fingerprint(cache: dict[str, Any]) -> str:
-    payload = {k: cache.get(k) for k in _RESTART_TAGGED_KEYS}
+    # Smart plugs use a new Home Assistant link at once. Only chosen appliances need a restart.
+    ha_unused = str(cache.get("consumers.ha.device_ids") or "[]").strip() in ("", "[]")
+    payload = {k: cache.get(k) for k in _RESTART_TAGGED_KEYS
+               if not (ha_unused and k.startswith("consumers.ha."))}
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -3976,6 +3979,12 @@ def create_app(
         # Take ONE snapshot and derive both the alert list and the data-quality badge from it, so
         # they can never disagree (a second snapshot could shift if the recorder marks a signal).
         snap = freshness.snapshot(now) if freshness is not None else {}
+        # A home without a solar or car meter does not miss one.
+        for sig, meter in (("solar", "solar"), ("ev", "car")):
+            if (snap.get(sig) == "missing" and hasattr(source, meter)
+                    and getattr(source, meter) is None
+                    and not roles_routes.assigned(getattr(source, "roles", None), sig)):
+                del snap[sig]
         dq = data_quality(
             snap, prices_ok=_prices_ok(), forecast_ok=_forecast_ok_for_quality()
         )
@@ -4030,6 +4039,11 @@ def create_app(
             missing_rollup_days(store.db_path, _now_utc().astimezone(site_tz))
             if store is not None else []
         )
+        # Without a battery there is none to warn about. The badge above still counts it.
+        if hasattr(source, "battery") and source.battery is None:
+            for sig in ("soc", "battery"):
+                if snap.get(sig) == "missing":
+                    del snap[sig]
         alerts = derive_alerts(
             snap, dry_run=dry_run, decision_outcome=outcome,
             confirmed_auto=confirmed_auto, last_command_unconfirmed=last_unconfirmed,

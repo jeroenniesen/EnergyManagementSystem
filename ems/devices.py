@@ -279,7 +279,7 @@ def metered(
     result = []
     if "grid" in roles:
         currents = getattr(sample, "phase_current_a", ()) if "grid" in fresh else ()
-        name = words("Netmeter (P1)", "Grid meter (P1)")
+        name = words("Slimme meter", "Smart meter")
         result.append(device("grid", "grid", name, meter_brand, [
             signal("grid", "grid_power_w", "power"),
             *registers("p1", import_total="import_kwh", import_low="import_t1_kwh",

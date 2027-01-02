@@ -91,3 +91,46 @@
     animation: none;
   }
 }
+.add-later h4 {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 0.87em;
+  font-weight: 600;
+}
+.add-device .sp-line:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.add-later .sp-line:disabled b,
+.add-later .sp-line:disabled > svg:first-child {
+  color: var(--muted);
+}
+.sp .sp-line .add-live {
+  flex: none;
+  color: var(--text);
+  font-weight: 600;
+}
+.sp .sp-line .add-in {
+  flex: none;
+  color: var(--accent-text);
+}
+.add-url {
+  overflow-wrap: anywhere;
+}
+.add-device .add-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.add-device .sp-line.sp-confirm {
+  min-height: 56px;
+  cursor: pointer;
+}
+.add-device a {
+  color: var(--accent-text);
+}
+.add-device .sp-primary:disabled {
+  background: var(--panel-2);
+  color: var(--muted);
+}

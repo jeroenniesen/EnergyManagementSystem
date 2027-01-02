@@ -18,11 +18,13 @@ export type Candidate = {
   brand: string;
   model: string;
   used: boolean;
+  /** Where Home Assistant answers. */
+  url?: string;
   /** The Local API switch of this HomeWizard meter is still off. */
   localApi: boolean;
 };
 
-const TYPES = ["p1", "battery", "kwh", "charger", "plug"];
+const TYPES = ["p1", "battery", "kwh", "ha", "charger", "plug"];
 
 export function candidates(found: Discovered[]): Candidate[] {
   const one = (d: Discovered, ips = [d.ip]): Candidate => ({
@@ -32,6 +34,7 @@ export function candidates(found: Discovered[]): Candidate[] {
     model: d.model,
     used: !!d.used,
     localApi: !!d.needs_local_api,
+    ...(d.kind === "ha" ? { url: d.detail } : {}),
   });
   const towers = found.filter((d) => d.kind === "battery");
   const role = (d: Discovered, name: string) => (d.detail ?? "").split(" · ").includes(name);
@@ -52,6 +55,59 @@ export function candidates(found: Discovered[]): Candidate[] {
 /** A Shelly with two outlets can have one linked and one free. The next step shows which. */
 export const selectable = (c: Candidate) =>
   !c.localApi && (!c.used || (c.type === "plug" && c.brand === "Shelly"));
+
+/** What has to happen before this device can join. Said up front, never after a long code. */
+export type Wait = "" | "meter" | "restart" | "silent";
+export function waitsFor(type: DeviceType, now: {
+  /** The smart meter gives a real reading. */
+  measuring: boolean;
+  /** An address for the smart meter is saved. */
+  meter: boolean;
+  /** A saved device only works after the restart. */
+  restart: boolean;
+  /** EMS accepts plugs. */
+  plugs: boolean;
+}): Wait {
+  const blocked = type === "charger" ? !now.measuring || now.restart : (type === "plug" || type === "ha") && !now.plugs;
+  if (!blocked) return "";
+  if (!now.meter) return "meter";
+  return now.restart ? "restart" : "silent";
+}
+
+/** From the name to a kind of appliance. The resident sees it and can change it. */
+const KIND_WORDS: [string, RegExp][] = [
+  ["combo", /was-?droog|washer.?dryer/],
+  ["dishwasher", /vaatwas|afwas|dishwash/],
+  ["dryer", /droger|tumble|dryer/],
+  ["dehumidifier", /ontvochtig|dehumid/],
+  ["washer", /wasmachine|wasautomaat|washing|\bwasher/],
+  ["freezer", /vriezer|vrieskast|freezer/],
+  ["fridge", /koelkast|fridge|refrigerator/],
+  ["coffee", /koffie|coffee|espresso|nespresso/],
+  ["kettle", /waterkoker|kettle/],
+  ["microwave", /magnetron|microwave/],
+  ["airfryer", /air ?fryer/],
+  ["robot", /robot|roomba|roborock/],
+  ["vacuum", /stofzuiger|vacuum/],
+  ["iron", /strijkijzer/],
+  ["tv", /\btv\b|televisie|television/],
+  ["console", /playstation|\bps[45]\b|xbox|nintendo/],
+  ["computer", /computer|\bpc\b|laptop|desktop/],
+  ["network", /router|netwerk|network|modem|switch ?kast/],
+  ["audio", /sonos|speaker|audio|versterker/],
+  ["light", /lamp|licht|light|verlichting/],
+  ["ac", /airco|air ?condition/],
+  ["boiler", /boiler/],
+  ["fan", /ventilator|\bfan\b/],
+  ["heater", /kachel|heater|straalkachel/],
+  ["aquarium", /aquarium/],
+  ["pond", /vijver|pond/],
+  ["bike", /fiets|e-?bike/],
+];
+export function guessKind(name: string): string {
+  const text = name.toLowerCase();
+  return KIND_WORDS.find(([, words]) => words.test(text))?.[0] ?? "other";
+}
 
 export function splitAddresses(text: string): string[] {
   return text.split(/[\s,;]+/).filter(Boolean);

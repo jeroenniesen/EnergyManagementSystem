@@ -388,7 +388,7 @@ function connectionRows(group: string, values: Values): ConnectionRow[] {
   switch (group) {
     case "meters":
       return [
-        [tr("Netmeter (P1)", "Grid meter (P1)"), address("meters.p1_ip"), "grid"],
+        [tr("Slimme meter", "Smart meter"), address("meters.p1_ip"), "grid"],
         [tr("Zonnemeter", "Solar meter"), address("meters.solar_ip"), "solar"],
         [tr("Laadpaalmeter", "EV meter"), address("meters.car_ip"), "car"],
       ];
@@ -1058,7 +1058,7 @@ export function Settings({
         } else {
           // Busy (controller mid-operation / a restart already in flight) — friendly retry copy,
           // button stays for another try.
-          setRestartBusyMsg("The system is mid-adjustment — try again in a few seconds.");
+          setRestartBusyMsg(tr("EMS past net iets aan. Probeer het zo opnieuw.", "EMS is making a change. Try again in a moment."));
         }
         return;
       }
@@ -1828,17 +1828,17 @@ export function Settings({
           a manual hint instead (no button, since a self-restart with no supervisor would just take
           the process down for good). Sits above the section panes so it's visible regardless of
           which section is open or the mobile drill-in state. */}
-      {restartAvailable?.available && restartPendingLive && (
+      {restartAvailable?.available && restartPendingLive && active !== "add-device" && (
         <div className="settings-access-bar" data-testid="restart-banner">
-          <h2 className="settings-group-title">Apply changes</h2>
+          <h2 className="settings-group-title">{tr("EMS moet opnieuw starten", "EMS needs to restart")}</h2>
           {restartPhase === "restarting" ? (
             <p className="settings-group-hint" data-testid="restart-restarting">
-              Restarting… the app comes back on its own in a few seconds.
+              {tr("EMS start opnieuw. Laat dit scherm open.", "EMS is restarting. Keep this screen open.")}
             </p>
           ) : restartPhase === "timeout" ? (
             <>
               <p className="settings-group-hint" data-testid="restart-timeout">
-                Still restarting — this is taking longer than expected.
+                {tr("Het duurt langer dan normaal.", "This takes longer than usual.")}
               </p>
               <button
                 type="button"
@@ -1846,21 +1846,17 @@ export function Settings({
                 data-testid="restart-reload-manual"
                 onClick={() => window.location.reload()}
               >
-                Reload now
+                {tr("Nu herladen", "Reload now")}
               </button>
             </>
           ) : restartConfirming ? (
             <div className="override-confirm" data-testid="restart-confirm-panel">
-              <p className="override-confirm-title">Restart to apply your changes?</p>
+              <p className="override-confirm-title">{tr("Nu opnieuw starten?", "Restart now?")}</p>
               <p className="override-consequence" data-testid="restart-consequence">
-                This restarts the EMS to apply the changes. It only restarts when the battery is
-                already in its safe AUTO mode; if the system is mid-adjustment it&apos;ll ask you
-                to try again in a moment. If a cheap-charge window is active, a restart hands the
-                battery back to AUTO and can abort that charge — prefer waiting until the window
-                ends when flipping Watch only / live control.
+                {tr("Laadt EMS je accu nu goedkoop? Dan stopt dat laden. Wacht in dat geval tot het klaar is.", "Is EMS charging your battery at a low price now? Then that charge stops. In that case, wait until it is done.")}
               </p>
               <p className="override-reassure">
-                The app comes back on its own in a few seconds.
+                {tr("De app komt vanzelf terug.", "The app comes back by itself.")}
               </p>
               <div className="override-controls">
                 <button
@@ -1870,7 +1866,7 @@ export function Settings({
                   disabled={restartPhase === "requesting"}
                   onClick={requestRestart}
                 >
-                  {restartPhase === "requesting" ? "Restarting…" : "Confirm"}
+                  {restartPhase === "requesting" ? tr("Even geduld…", "One moment…") : tr("Opnieuw starten", "Restart")}
                 </button>
                 <button
                   type="button"
@@ -1879,14 +1875,14 @@ export function Settings({
                   disabled={restartPhase === "requesting"}
                   onClick={() => setRestartConfirming(false)}
                 >
-                  Cancel
+                  {tr("Annuleren", "Cancel")}
                 </button>
               </div>
             </div>
           ) : (
             <>
               <p className="settings-group-hint">
-                Some saved changes need a restart to take effect.
+                {tr("Dan werkt je laatste wijziging.", "Then your last change works.")}
               </p>
               <button
                 type="button"
@@ -1894,7 +1890,7 @@ export function Settings({
                 data-testid="restart-apply-button"
                 onClick={() => setRestartConfirming(true)}
               >
-                Apply &amp; restart
+                {tr("Nu opnieuw starten", "Restart now")}
               </button>
             </>
           )}
@@ -1907,13 +1903,11 @@ export function Settings({
       )}
       {!restartAvailable?.available
         && restartAvailable?.reason === "not_supervised"
-        && restartPendingLive && (
+        && restartPendingLive && active !== "add-device" && (
         <div className="settings-access-bar" data-testid="restart-manual-hint">
-          <h2 className="settings-group-title">Apply changes</h2>
+          <h2 className="settings-group-title">{tr("EMS moet opnieuw starten", "EMS needs to restart")}</h2>
           <p className="settings-group-hint">
-            Some saved changes need a restart to take effect, but this instance isn&apos;t
-            supervised for a safe automatic restart. Restart it manually:{" "}
-            <code>scripts/restart.sh</code>.
+            {tr("Dat kan hier niet vanuit dit scherm. Start de computer waarop EMS draait opnieuw op.", "That is not possible from this screen. Restart the computer that runs EMS.")}
           </p>
         </div>
       )}

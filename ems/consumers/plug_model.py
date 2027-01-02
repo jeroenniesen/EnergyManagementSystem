@@ -185,6 +185,7 @@ class Found(NamedTuple):
     locked: bool = False  # measurements appear once access is granted
     detail: str = ""  # room and model, to recognise it in a long list
     other: bool = False  # probably not a plug, such as a meter, battery or price sensor
+    room: str = ""
 
 
 Secrets = Mapping[str, str | None]  # source -> stored secret

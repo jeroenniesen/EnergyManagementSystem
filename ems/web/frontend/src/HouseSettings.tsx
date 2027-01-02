@@ -38,6 +38,8 @@ export type Snapshot = {
   layout: Layout;
   active: Layout | null;
   draft: boolean;
+  /** Only EMS itself added devices to this draft. */
+  draft_auto?: boolean;
   revision: number;
   fuse: string;
   editable: boolean;
@@ -68,7 +70,7 @@ const symbols: Record<string, IconName> = {
 };
 function names(): Record<string, string> {
   return {
-    grid: tr("Netmeter (P1)", "Grid meter (P1)"),
+    grid: tr("Slimme meter", "Smart meter"),
     meter: tr("Tussenmeter", "Submeter"),
     charger: tr("Laadpaal", "Charger"),
     heat: tr("Verwarming", "Heating"),
