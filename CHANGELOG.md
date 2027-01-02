@@ -5,6 +5,8 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+## [0.51.2] - 2027-01-02
+
 - Mac mini migration preserves the relay push counter and skips Finder metadata.
   Rehearsals check a consistent database snapshot while recording continues.
   Source errors identify the failed check without printing file names or values.

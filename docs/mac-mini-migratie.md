@@ -2,7 +2,7 @@
 
 Lees voor softwarebeheer na de migratie ook [Updates en herstel](updates-en-herstel.md).
 
-**Status: proefversie.** De migratie staat los van de gewone Mac-update. Gebruik minimaal v0.51.1 voor de correctie van de watchdog. Gebruik voor een overdracht een uitgebrachte en beoordeelde versie die deze handleiding, het overdrachtsprogramma en de opstartblokkade in de oorspronkelijke installatie bevat. Een gewone update zet geen installatie over.
+**Status: proefversie.** De migratie staat los van de gewone Mac-update. Gebruik minimaal v0.51.2 voor de watchdog, de overdracht van de pushteller en een consistente databasekopie tijdens de repetitie. Gebruik voor een overdracht een uitgebrachte en beoordeelde versie die deze handleiding, het overdrachtsprogramma en de opstartblokkade in de oorspronkelijke installatie bevat. Een gewone update zet geen installatie over.
 
 ## Wat verandert er?
 
