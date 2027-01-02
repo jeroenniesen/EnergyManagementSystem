@@ -99,7 +99,7 @@ class PlugStore:
             return [
                 dict(r)
                 for r in db.execute(
-                    """SELECT p.id,p.platform,p.source,p.name,
+                    """SELECT p.id,p.platform,p.source,p.name,p.kind,
                     COALESCE(d.purpose,'appliance') purpose,COALESCE(d.switching,0) switching,
                     COALESCE(d.hardware,'') hardware,COALESCE(s.blocked,0) blocked,
                     COALESCE(s.power,0) power

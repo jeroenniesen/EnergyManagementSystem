@@ -66,9 +66,10 @@ export function parseAppHash(hash: string): ParsedAppHash {
   if (raw === "setup") return { view: "setup", tab: "settings" };
   if (raw === "manage" || raw === "manage/settings") return { view: "manage", tab: "settings" };
 
-  const section = raw.match(/^manage\/settings\/([^/]+)$/);
+  // One device has its own address: manage/settings/devices/<id> (see devicePage.ts).
+  const section = raw.match(/^manage\/settings\/(?:(devices)\/[^/]+|([^/]+))$/);
   if (section) {
-    const id = decodeSegment(section[1]);
+    const id = decodeSegment(section[1] ?? section[2]);
     return {
       view: "manage",
       tab: "settings",

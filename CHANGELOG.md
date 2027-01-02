@@ -11,6 +11,18 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
   Rehearsals check a consistent database snapshot while recording continues.
   Source errors identify the failed check without printing file names or values.
 
+- Every device has its own page on the web: tap it under **All devices** to see the
+  reading, change its settings and manage its connection. Changes save at once.
+  The old settings pages keep working.
+- EMS can tell you when the washing machine, dryer or dishwasher on a plug is done,
+  and when any device drops out. Both are off until you turn them on per device.
+  The messages for the battery and smart meter stay on, and can now be turned off.
+- Change the kind of appliance of a plug after adding it.
+- Extra energy meters, such as one for a heat pump, now appear under All devices.
+  The list uses the names and rooms of your home layout, and shows a charger and
+  its meter as one device.
+- Two car settings and the car picker are now in Dutch too.
+
 ## [0.51.1] - 2027-01-02
 
 - Mac mini migration now reads the watchdog installed by v0.51.0. New installations

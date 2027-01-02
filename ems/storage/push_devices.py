@@ -39,6 +39,7 @@ WEEKLY_KEYS = frozenset({"weekly_digest"})
 # EMS, or the resident must act now (plug the car in, a planned charge is blocked).
 URGENT_KEYS = frozenset({
     "battery_down", "battery_up", "p1_down", "p1_up", "store_unhealthy", "backup_failed",
+    "device_down", "device_up",  # the resident asked for this message per device
     "battery_not_following", "battery_following_again", "ev_plug_in", "charge_blocked_by_cap",
     "watchdog_disk_low", "watchdog_control_silent", "watchdog_control_back",
 })  # recoveries too: an outage push at night must not wait for its all-clear until morning
@@ -360,7 +361,12 @@ def defer(db_path: str, token: str, key: str, title: str, body: str, *,
         conn.execute(_DEFERRED_DDL)
         conn.execute(
             "INSERT INTO push_deferred (token, key, title, body, created_at) VALUES (?,?,?,?,?) "
-            "ON CONFLICT(token, key) DO UPDATE SET title=excluded.title, body=excluded.body, "
+            "ON CONFLICT(token, key) DO UPDATE SET title=excluded.title, body=CASE "
+            # Several appliances can be done in one night. Name them all in one push.
+            "WHEN excluded.key != 'appliance_done' OR push_deferred.title = excluded.title "
+            "THEN excluded.body WHEN instr(push_deferred.body, excluded.title) > 0 "
+            "THEN push_deferred.title || '. ' || push_deferred.body "
+            "ELSE excluded.body || ' ' || push_deferred.title || '.' END, "
             "created_at=excluded.created_at",
             (token, key, title, body, (now or datetime.now(UTC)).isoformat()))
         conn.commit()
