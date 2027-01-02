@@ -38,11 +38,11 @@ git apply --index "$patchbestand"
 git diff --cached --check
 uv sync --frozen --extra dev --python 3.12
 .venv/bin/ruff check ems
-image="$(docker --host "$engine" build -q .)"
+image="$(docker --host "$engine" build --build-arg EMS_REVISION="$(git rev-parse HEAD)" -q .)"
 test -n "$image"
 EMS_TEST_MINI_IMAGE="$image" .venv/bin/python -B -m pytest -o addopts= -q ems/tests/test_migrate_mini.py ems/tests/test_supervisor*.py
 ```
 
-De oefening controleert onder meer een verkeerde versie, een afgebroken overdracht, het behoud van de laadinstellingen en telefoonrechten, een start met de Supervisor tot `healthy`, normaal stoppen en terugkeer naar de oorspronkelijke proefinstallatie. De test verwijdert de eigen proefcontainer en het eigen tijdelijke volume. Laat de werkmap, het gebouwde image en de bouwcache staan. Gebruik geen algemene Docker-opruimactie.
+De oefening controleert onder meer een verkeerde versie, geweigerde overdracht bij een onbevestigde accumodus, geweigerde terugkeer bij gewijzigde toegangsrechten, een afgebroken overdracht, het behoud van de laadinstellingen en telefoonrechten, een start met de Supervisor tot `healthy`, normaal stoppen en terugkeer naar de oorspronkelijke proefinstallatie. De test verwijdert de eigen proefcontainer en het eigen tijdelijke volume. Laat de werkmap, het gebouwde image en de bouwcache staan. Gebruik geen algemene Docker-opruimactie.
 
 Rapporteer alleen de bronversie, het resultaat van de controle op de patch, de aantallen geslaagde, overgeslagen en gefaalde tests, eventuele foutcategorieën en welke proefresources achterblijven. Geef geen paden, sleutels, namen, tokens of logregels door. Stop na het rapport, ook als alles slaagt.

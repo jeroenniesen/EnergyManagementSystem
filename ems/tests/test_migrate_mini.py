@@ -2,10 +2,12 @@
 
 import asyncio
 import io
+import json
 import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 from contextlib import closing
 from pathlib import Path
@@ -95,6 +97,13 @@ def site(tmp_path):
 
 def pause_native(root):
     with closing(sqlite3.connect(root / "ems/data/ems.sqlite")) as db, db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS control_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+        )
+        db.execute(
+            "INSERT OR REPLACE INTO control_state VALUES ('controller',?)",
+            (json.dumps(dict(last_confirmed_action="auto", last_command_unconfirmed=False)),),
+        )
         db.executemany(
             "UPDATE settings SET value=? WHERE key=?",
             [("true", "control.dry_run"), ("false", "control.operational")],
@@ -127,6 +136,10 @@ def test_transfer_keeps_identity_and_preferences_but_no_control(site, tmp_path):
     with closing(sqlite3.connect(source / worker.DB)) as live:
         live.execute("PRAGMA journal_mode=WAL")
         live.execute("INSERT OR REPLACE INTO settings VALUES ('ev.circuit_a','13')")
+        live.execute(
+            "CREATE TABLE IF NOT EXISTS plug_details(id TEXT PRIMARY KEY,switching INTEGER)"
+        )
+        live.execute("INSERT INTO plug_details(id,switching) VALUES ('test',1)")
         live.commit()
         payload = archive(root, tmp_path / "copy")
     worker.receive_copy(io.BytesIO(payload), target, "test")
@@ -138,6 +151,7 @@ def test_transfer_keeps_identity_and_preferences_but_no_control(site, tmp_path):
         assert prefs["ev.circuit_a"] == "13"
         assert prefs["strategy.nightly_full"] == prefs["ev.tibber_smart_charging"] == "true"
         assert prefs["control.dry_run"] == "true" and prefs["control.operational"] == "false"
+        assert db.execute("SELECT switching FROM plug_details").fetchall() == [(0,)]
         assert db.execute("SELECT management FROM remote_devices").fetchall() == [(1,)]
         assert db.execute("SELECT count(*) FROM remote_pairing_codes").fetchone() == (0,)
         assert db.execute("SELECT count(*) FROM auth_tokens").fetchone() == (0,)
@@ -191,7 +205,34 @@ def test_one_owner_and_only_stopped_rollback(site, monkeypatch):
     with pytest.raises(Blocked):
         mini.rollback(root, home)
     engine.item["State"]["Status"] = "exited"
+
+    def reject(*args):
+        raise Blocked("return_requires_manual_reconciliation")
+
+    monkeypatch.setattr(mini, "run_worker", reject)
+    with pytest.raises(Blocked, match="reconciliation"):
+        mini.rollback(root, home)
+    assert mini.marker_path(root).exists() and engine.item
+    monkeypatch.setattr(mini, "run_worker", lambda *args: None)
+
+    def interrupted(*args, **kwargs):
+        raise OSError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mini, "watch_only", interrupted)
+        with pytest.raises(OSError, match="interrupted"):
+            mini.rollback(root, home)
+    assert engine.item is None and mini.marker_path(root).exists()
+    with pytest.raises(RuntimeError):
+        protocol.claim(db)
     mini.rollback(root, home)
+    with closing(sqlite3.connect(db)) as source:
+        assert not source.execute("SELECT 1 FROM auth_tokens").fetchone()
+        assert not source.execute("SELECT 1 FROM remote_pairing_codes").fetchone()
+        assert not source.execute(
+            "SELECT 1 FROM runtime_state WHERE key='control.go_live_at'"
+        ).fetchone()
+        assert worker.confirmed_auto(source)
     os.close(protocol.claim(db))
     with pytest.raises(Blocked):
         container.command(home, "start")
@@ -252,6 +293,26 @@ def test_disposable_mini_container(site, monkeypatch):
                     assert phase in {"starting", "warming", "stopping", "rechecking"}, phase
                     assert time.monotonic() < until
                     time.sleep(1)
+                if expected == "healthy":
+                    item = container.runtime(home).inspect(None)
+                    # Verify the LAN listener inside the isolated network namespace.
+                    # Never publish a test port on the real host.
+                    subprocess.run(
+                        [
+                            "/usr/local/bin/docker",
+                            "--host",
+                            "unix://" + str(engine.path),
+                            "exec",
+                            item["Id"],
+                            "/app/.venv/bin/python",
+                            "-B",
+                            "-c",
+                            "assert any(r.split()[1]=='00000000:1F90' and r.split()[3]=='0A' "
+                            "for r in open('/proc/net/tcp').readlines()[1:])",
+                        ],
+                        timeout=15,
+                        check=True,
+                    )
         mini.rollback(root, home)
         adapter = container.runtime(home)
         check = """import sqlite3
@@ -370,3 +431,127 @@ def test_handover_cannot_resume_after_missing_marker_or_engine_change(site, monk
     with closing(container.database(home)) as db:
         assert manager.tick(db) == "handover_incomplete"
     assert engine.starts == 0
+
+
+@pytest.mark.parametrize(
+    "mode,uncertain", [("discharge", False), ("auto", True), ("auto", 0), (None, False)]
+)
+def test_transfer_requires_confirmed_auto(site, mode, uncertain):
+    root, home = site
+    pause_native(root)
+    with closing(sqlite3.connect(root / "ems/data/ems.sqlite")) as db, db:
+        db.execute(
+            "UPDATE control_state SET value=?",
+            (json.dumps(dict(last_confirmed_action=mode, last_command_unconfirmed=uncertain)),),
+        )
+    with pytest.raises(Blocked, match="require_confirmed_auto"):
+        mini.transfer(root, home, EngineFixture(), IMAGE, "test")
+    assert not home.exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE remote_devices SET management=0",
+        "UPDATE users SET disabled=1",
+        "DELETE FROM remote_devices",
+    ],
+)
+def test_return_guard_detects_access_change(site, tmp_path, change):
+    root, _ = site
+    pause_native(root)
+    folder = tmp_path / "copy"
+    native.snapshot(root, folder)
+    worker.watch_only(folder / worker.DB)
+    original = worker.return_guard(root / "ems/data")
+    assert original == worker.return_guard(folder, frozen=True)
+    with closing(sqlite3.connect(folder / worker.DB)) as db, db:
+        db.execute(change)
+    assert original != worker.return_guard(folder, frozen=True)
+    (folder / "ems.sqlite-wal").write_bytes(b"unfinished")
+    with pytest.raises(ValueError, match="unsettled"):
+        worker.return_guard(folder, frozen=True)
+
+
+def test_late_autoremove(monkeypatch):
+    from types import SimpleNamespace
+
+    name = "test"
+    item = dict(Id=CID, Image=IMAGE, Config={"Labels": {"org.ems.worker": name}})
+    queue = [item, None]
+
+    def request(method, path, **options):
+        assert method == "GET"
+        return {"ID": "first"} if path == "/info" else queue.pop(0)
+
+    adapter = SimpleNamespace(
+        engine=SimpleNamespace(request=request),
+        install=SimpleNamespace(image=IMAGE, daemon="first"),
+    )
+    monkeypatch.setattr(time, "sleep", lambda delay: None)
+    mini.finish_worker(adapter, name)
+    assert not queue
+
+
+def test_reject_wrong_revision(site, monkeypatch):
+    root, _ = site
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: "a" * 40)
+    with pytest.raises(Blocked, match="revision_mismatch"):
+        mini.verify_revision(root, EngineFixture(), IMAGE)
+
+
+def test_revision_mismatch_with_same_release(site, tmp_path, monkeypatch):
+    payload = archive(site[0], tmp_path / "copy")
+    target = tmp_path / "image"
+    target.mkdir()
+    monkeypatch.setattr(worker, "runtime_id", lambda: "0" * 64)
+    with pytest.raises(ValueError, match="revision_mismatch"):
+        worker.receive_copy(io.BytesIO(payload), target, "test")
+    assert not list(target.iterdir())
+
+
+@pytest.mark.parametrize(
+    "reason", ["go_live", "discharge", "uncertain", "control_state", "runtime_state"]
+)
+def test_return_checks_container_control(site, tmp_path, reason):
+    root, _ = site
+    pause_native(root)
+    folder = tmp_path / "copy"
+    native.snapshot(root, folder)
+    worker.watch_only(folder / worker.DB)
+    with closing(sqlite3.connect(folder / worker.DB)) as db, db:
+        if reason in {"control_state", "runtime_state"}:
+            db.execute(f"DROP TABLE {reason}")
+        elif reason == "go_live":
+            db.execute("INSERT INTO runtime_state VALUES ('control.go_live_at','1')")
+        else:
+            db.execute(
+                "INSERT INTO control_state VALUES ('controller',?)",
+                (
+                    json.dumps(
+                        dict(
+                            last_confirmed_action="discharge" if reason == "discharge" else "auto",
+                            last_command_unconfirmed=reason == "uncertain",
+                        )
+                    ),
+                ),
+            )
+    with pytest.raises(ValueError, match="control history"):
+        worker.return_guard(folder, frozen=True)
+
+
+def test_real_entrypoint_refuses_handed_over_store(site):
+    root, _ = site
+    mini.marker_path(root).write_text("handed-over")
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", "import ems.main"],
+        cwd=STARTER.parent,
+        env={
+            "PATH": os.environ["PATH"],
+            "EMS_CONFIG_PATH": str(STARTER),
+            "EMS_DB_PATH": str(root / "ems/data/ems.sqlite"),
+        },
+        timeout=30,
+        capture_output=True,
+    )
+    assert result.returncode and b"Core has moved to the managed container" in result.stderr

@@ -12,6 +12,8 @@ RUN cd ems/web/frontend && npm run build
 
 # Stage 2 — lean Python 3.12 runtime serving the API + the built SPA (no runtime CDN).
 FROM python:3.12-slim
+ARG EMS_REVISION=unknown
+LABEL org.opencontainers.image.revision="$EMS_REVISION"
 LABEL org.ems.core.protocol="1" org.ems.update="1" org.ems.trial="full-1" org.ems.mini="1"
 WORKDIR /app
 

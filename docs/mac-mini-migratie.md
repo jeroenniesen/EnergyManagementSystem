@@ -38,13 +38,13 @@ git -C "$bron" rev-parse HEAD
 De bouwmap moet schoon zijn en de commits moeten exact overeenkomen. Controleer dat de tag en de herkomst vertrouwd zijn. Als de twee installaties afwijken, eerst de juiste versie klaarzetten.
 
 ```sh
-image="$(docker --host "$engine" build -q .)"
+image="$(docker --host "$engine" build --build-arg EMS_REVISION="$(git rev-parse HEAD)" -q .)"
 cd "$bron"
 .venv/bin/python -B -m ems.migrate_mini check --image "$image"
 .venv/bin/python -B -m ems.migrate_mini rehearse --image "$image"
 ```
 
-De oefening maakt een tijdelijke privékopie. De overdracht verloopt via een lokale pipe naar een tijdelijke container zonder netwerk. Alleen de benoemde bestanden gaan mee. Het programma controleert de inhoud, de versie, het databaseschema en de lokale sleutels. Een tweede kopie start met proefbronnen en zonder voertuigbestanden. Twee opeenvolgende gereedheidscontroles moeten bij dezelfde start horen. De proef laat het oorspronkelijke proces draaien. Bij normale afloop ruimt ze het tijdelijke volume op. Een afgebroken proef kan gevoelige kopieën achterlaten. Controleer die op eigendom en gebruik geen algemene Docker-opruimactie.
+De oefening maakt een tijdelijke privékopie. De overdracht verloopt via een lokale pipe naar een tijdelijke container zonder netwerk. Alleen de benoemde bestanden gaan mee. Het programma controleert de inhoud, de versie, de Python-broncode van Core, de project- en afhankelijkheidsbestanden, het databaseschema en de lokale sleutels. Een tweede kopie start met proefbronnen en zonder voertuigbestanden. Twee opeenvolgende gereedheidscontroles moeten bij dezelfde start horen. De proef laat het oorspronkelijke proces draaien. Bij normale afloop ruimt ze het tijdelijke volume op. Een afgebroken proef kan gevoelige kopieën achterlaten. Controleer die op eigendom en gebruik geen algemene Docker-opruimactie.
 
 Bij een fout geeft de proef alleen de fase terug. Bij `transfer_version_space_or_integrity` controleer je de versies, schijfruimte en kopie. Bij `configuration_identity_or_keys` controleer je de standaardconfiguratie, beheerder en sleutelbestanden lokaal. Bij `observation_mode_setup` of `offline_startup_check` laat je de huidige dienst draaien en onderzoek je eerst de proefkopie. Stuur geen gevoelige bestanden mee.
 
@@ -71,7 +71,7 @@ cd "$bron"
 .venv/bin/python -B -m ems.migrate_mini transfer --image "$image"
 ```
 
-4. Bevestig lokaal met `OVERDRAGEN`. De definitieve kopie wordt opnieuw gemaakt en getest. De container blijft gestopt. Een overdrachtsmarkering blokkeert de oude Core. Laat de oorspronkelijke checkout op zijn plaats. Verwijder de markering nooit handmatig.
+4. Controleer na het stoppen de werkelijke modus op de thuisaccu. Bevestig alleen bij autonome modus zonder actieve opdracht met `AUTO` en daarna met `OVERDRAGEN`. Bij twijfel afbreken. EMS eist daarnaast dat de laatste opgeslagen opdracht bevestigd op `auto` staat. Dat is een historische controle en geen actuele uitlezing. Bij `require_confirmed_auto` de overdracht staken. Pas de database nooit handmatig aan. De definitieve kopie wordt opnieuw gemaakt en getest. De container blijft gestopt. Een overdrachtsmarkering blokkeert de oude Core. Laat de oorspronkelijke checkout op zijn plaats. Verwijder de markering nooit handmatig.
 5. Start eerst de Supervisor op de voorgrond. Open een tweede venster in de productiecheckout voor de tweede groep opdrachten.
 
 ```sh
@@ -92,6 +92,7 @@ Controleer een recente `last_check_unix`, `last_event=healthy`, één Core en tw
 De Supervisor schrijft een voorstel voor een LaunchAgent in `~/Library/Application Support/EMS/Container`. Controleer het interpreterpad en de Docker-socket. Sluit na de voorgrondproef uitsluitend de voorgrond-Supervisor af met Ctrl-C. Dat laat de container draaien. Plan de dienst na goedkeuring voor dezelfde gebruiker. Overschrijf geen bestaande agent.
 
 ```sh
+domein="gui/$(id -u)"
 beheer="$HOME/Library/Application Support/EMS/Container"
 dienst=com.jeroenniesen.ems.container.plist
 doel="$HOME/Library/LaunchAgents/$dienst"
@@ -101,14 +102,14 @@ test ! -e "$doel" && install -m 600 "$beheer/$dienst" "$doel" && launchctl boots
 
 Controleer de status opnieuw. Test een volledige herstart onder toezicht. Docker Desktop en de LaunchAgent zijn in deze opzet afhankelijk van de gebruikerssessie. Onbeheerd herstel na stroomuitval vóór inloggen is nog niet aangetoond. Gebruik de installatie pas permanent als deze beperking acceptabel is en de opstartproef slaagt.
 
-[Ondertekende updates](container-updates.md) vereisen afzonderlijke registratie van een vertrouwde catalogus en goedkeuring per versie. Gebruik de testcatalogus uitsluitend met proefgegevens. De nieuwe Mini accepteert een update alleen als de draaiende Core meekijkt en de opgeslagen instellingen ook op meekijken staan met operationele bediening uit. Een actieve batterijregeling kan de update dus tegenhouden. Laat de oude native upgradeprocedure na de overdracht buiten gebruik.
+[Ondertekende updates](container-updates.md) vereisen afzonderlijke registratie van een vertrouwde catalogus en goedkeuring per versie. Gebruik de testcatalogus uitsluitend met proefgegevens. De nieuwe Mini accepteert een update alleen als de draaiende Core meekijkt en de opgeslagen instellingen ook op meekijken staan met operationele bediening uit. Een actieve batterijregeling kan de update dus tegenhouden. Controleer na iedere update de actuele metingen en voorwaarden voor hervatting, inclusief de observatieperiode als die opnieuw vereist is. De update schakelt de accuregeling nooit zelf in. Laat de oude native upgradeprocedure na de overdracht buiten gebruik.
 
 ## 4. Terug naar de oorspronkelijke installatie
 
-Deze terugweg geldt alleen vóór de eerste wissel van containergeneratie. Het oorspronkelijke systeem wordt hervat vanaf het moment van overdracht. Latere wijzigingen, metingen en vernieuwde autorisaties blijven op het bewaarde Docker-volume. Controleer vooral of oude rechten of sleutels intussen zijn ingetrokken. Plan in dat geval eerst herstel van de actuele rechten. Controleer de voertuigkoppeling opnieuw na terugkeer.
+Deze terugweg geldt alleen vóór de eerste wissel van containergeneratie. Het oorspronkelijke systeem wordt hervat vanaf het moment van overdracht. Latere wijzigingen, metingen en vernieuwde autorisaties blijven op het bewaarde Docker-volume. De terugkeer vergelijkt de opgeslagen accounts, duurzame toegangstokens, telefoonrechten, web- en relayinstellingen en overgedragen sleutels met het gestopte volume. Een wijziging, ook van een vernieuwde Tibber-koppeling, kan automatische terugkeer blokkeren. Bij `return_requires_manual_reconciliation` of een onduidelijke status beide installaties gestopt laten en de actuele rechten en sleutels onder beheer herstellen. De controle weigert ook een eerdere vrijgave voor actieve regeling op het volume en een onbevestigde of geforceerde laatste batterijopdracht. Na een zuivere meekijkproef kan de opdrachthistorie leeg zijn. Bestaande websessies, open koppelcodes, tijdelijke opdrachten, leidende meetbronnen en schakelrechten voor stekkers vervallen ook op de oorspronkelijke installatie bij terugkeer. Controleer de voertuigkoppeling opnieuw na terugkeer.
 
-1. Vraag de nog draaiende Supervisor om `container stop` en wacht op `desired=stopped` én `last_event=stopped`. Sluit de voorgrond-Supervisor af of meld de geïnstalleerde containerdienst af met `launchctl bootout "$domein/com.jeroenniesen.ems.container"`. Verplaats de bijbehorende container-plist buiten LaunchAgents. Laat de oorspronkelijke diensten uit.
-2. Voer vanuit de oorspronkelijke checkout `.venv/bin/python -B -m ems.migrate_mini rollback` uit. Bevestig de terugkeer naar de momentopname. De controle weigert bij een actieve container, een andere Docker-engine, een lopende update of een afwijkende generatie. Alleen de gestopte container wordt verwijderd. Het volume en de back-up blijven bewaard.
+1. Gebruik in de oorspronkelijke checkout opnieuw `domein="gui/$(id -u)"` en `label=com.jeroenniesen.ems`. Zet de container eerst op Alleen meekijken met operationele bediening uit. Controleer de autonome stand op de thuisaccu. Vraag de nog draaiende Supervisor om `container stop` en wacht op `desired=stopped` én `last_event=stopped`. Sluit de voorgrond-Supervisor af of meld de geïnstalleerde containerdienst af met `launchctl bootout "$domein/com.jeroenniesen.ems.container"`. Verplaats de bijbehorende container-plist buiten LaunchAgents. Laat de oorspronkelijke diensten uit.
+2. Voer vanuit de oorspronkelijke checkout `.venv/bin/python -B -m ems.migrate_mini rollback` uit. Bevestig eerst de actuele autonome accustand met `AUTO` en vervolgens de terugkeer naar de momentopname. De controle weigert bij een actieve container, een andere Docker-engine, een lopende update of een afwijkende generatie. Alleen de gestopte container wordt verwijderd. Het volume en de back-up blijven bewaard.
 3. Na een geslaagde terugkeer kun je de oorspronkelijke LaunchAgents laden. Controleer opnieuw de actieve modus, gezondheid, rechten en metingen.
 
 ```sh
@@ -118,4 +119,8 @@ launchctl bootstrap "$domein" "$HOME/Library/LaunchAgents/$label.plist"
 launchctl bootstrap "$domein" "$HOME/Library/LaunchAgents/$label.watchdog.plist"
 ```
 
-Bij een fout vóór de overdrachtsmarkering moet eerst vaststaan dat er geen tweede Core kan starten. Bij een onduidelijke Docker-status, een gedeeltelijke overdracht of een mislukte terugkeer beide diensten gestopt laten en de beheerstatus onderzoeken. Na een update geldt het afzonderlijke [herstelproces voor containers](container-recovery.md).
+### Afgebroken overdracht vóór de markering
+
+Bij een fout vóór de overdrachtsmarkering moet eerst vaststaan dat er geen tweede Core kan starten. Controleer dat de oorspronkelijke markering en de verwijzing `Container/native-marker` beide ontbreken, dat beide beheerdiensten uit staan en dat de Docker-engine dezelfde is. Bij een achtergebleven tijdelijke worker of een container met onduidelijke eigenaar eerst stoppen en de herkomst onderzoeken. Als er aantoonbaar nog geen container is aangemaakt en de gegevens uitsluitend van deze afgebroken proef zijn, kan de lokale beheerder de proefmappen onder een nieuwe private naam bewaren en de oude diensten hervatten met stap 3. Bewaar ook het afgezonderde volume en noteer de herkomst. Controleer vóór een nieuwe poging de vrije ruimte en oefen opnieuw. Verwijder geen markering of Docker-volume om de controle te omzeilen.
+
+Bij een onduidelijke Docker-status, een gedeeltelijke overdracht of een mislukte terugkeer beide diensten gestopt laten en de beheerstatus onderzoeken. Na een update geldt het afzonderlijke [herstelproces voor containers](container-recovery.md).
