@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openAddDevice } from "./addDeviceFlow";
 import { DeviceIcon, Rows, isOn, partTrouble, say, shown, since, type HomeDevice } from "./AllDevices";
 import { apiFetch } from "./auth";
@@ -95,7 +95,9 @@ export function DevicePage({ device, editable, manage, back, reload, onSaved, no
 }) {
   // What was just saved counts at once, also before the list has been read again.
   const [changed, remember] = useState<Partial<HomeDevice>>({});
-  const d = { ...device, ...changed };
+  const d = useMemo(() => ({ ...device, ...changed }), [device, changed]);
+  // A new answer from the server already holds it.
+  useEffect(() => remember((old) => (Object.keys(old).length ? {} : old)), [device]);
   const now = useRef(d);
   now.current = d;
   const keep = (part: Partial<HomeDevice>) => {

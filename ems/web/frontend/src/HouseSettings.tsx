@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { about, AllDevices, DeviceIcon, partTrouble, say as named, since, summary, useDevices, type HomeDevice } from "./AllDevices";
 import { DevicePage, type Values } from "./DevicePage";
-import { DeviceRoles } from "./DeviceRoles";
+import { DeviceRoles, useRolesState } from "./DeviceRoles";
 import { deviceOf, houseHash, isHouseHash, keyFromHash, keyOf, loose, needsCheck } from "./homeList";
 import { PlugSwitch } from "./PlugSwitch";
 import { toast } from "./toast";
@@ -255,9 +255,9 @@ function Household({
     [screen, setScreen] = useState("detail");
   const { data: overview, failed: silent, reload: readDevices } = useDevices();
   const devices = overview?.devices ?? [];
+  const roles = useRolesState();
   const [guideFirst] = useState(() => !!s.journey && s.journey.revision > 0 && s.journey.step !== "complete");
   const [busy, wait] = useState(false),
-    [message, say] = useState(""),
     [dirty, mark] = useState(false);
   const now = useRef({ dirty, saved });
   now.current = { dirty, saved };
@@ -294,7 +294,6 @@ function Household({
   function edit(changes: Partial<Layout>) {
     mark(true);
     onDirty(true);
-    say("");
     setLayout({ ...layout, ...changes });
   }
   function patch(v: Partial<Unit>, target = item.id) {
@@ -348,9 +347,18 @@ function Household({
       if (now.current.dirty) {
         // Somebody else drew something: saving will say so instead of overwriting it.
         if (wires(fresh.layout) !== wires(now.current.saved.layout)) return;
+        // What was not touched here follows the server, also the load balancing of a charger.
+        const before = now.current.saved.layout.nodes;
         setLayout((old) => ({ ...old, nodes: old.nodes.map((n) => {
-          const same = fresh.layout.nodes.find((x) => x.id === n.id);
-          return same ? { ...n, name: same.name, location: same.location } : n;
+          const was = before.find((x) => x.id === n.id), same = fresh.layout.nodes.find((x) => x.id === n.id);
+          if (!was || !same) return n;
+          return {
+            ...n,
+            name: n.name === was.name ? same.name : n.name,
+            location: n.location === was.location ? same.location : n.location,
+            balancing: n.balancing === was.balancing ? same.balancing : n.balancing,
+            scope: n.scope === was.scope ? same.scope : n.scope,
+          };
         }) }));
       } else setLayout(fresh.layout);
       setSaved(fresh);
@@ -419,7 +427,6 @@ function Household({
     )
       return;
     wait(true);
-    say("");
     try {
       const r = await apiFetch(endpoint, {
         method: "POST",
@@ -427,7 +434,7 @@ function Household({
         body: JSON.stringify({ revision: saved.revision, action, layout }),
       });
       if (!r.ok) {
-        say(
+        toast({ bad: true, text:
           r.status === 409
             ? tr(
                 "Er is elders iets gewijzigd. Laad opnieuw voor je verdergaat.",
@@ -436,8 +443,7 @@ function Household({
             : tr(
                 "Controleer de indeling en je rechten. Er is niets opgeslagen.",
                 "Check your layout and permissions. Nothing saved.",
-              ),
-        );
+              ) });
         return;
       }
       const data: Snapshot = await r.json();
@@ -464,12 +470,8 @@ function Household({
             ? tr("Indeling bevestigd", "Layout confirmed")
             : tr("Concept verwijderd", "Draft discarded") });
     } catch {
-      say(
-        tr(
-          "Geen verbinding. Controleer de opgeslagen versie.",
-          "Connection lost. Check the saved version.",
-        ),
-      );
+      toast({ bad: true, text: tr("Geen verbinding. Controleer de opgeslagen versie.",
+        "Connection lost. Check the saved version.") });
     } finally {
       wait(false);
     }
@@ -754,7 +756,11 @@ function Household({
                       tr("Meten via", "Metered by"),
                       item.source,
                       sources(item, report),
-                      (source) => patch({ source }),
+                      (source) => {
+                        patch({ source });
+                        // It may no longer be the same device. Stay with the part that is being edited.
+                        goTo("node-" + item.id);
+                      },
                     )}
                     {!shown && line(
                       tr("Meting", "Reading"),
@@ -884,8 +890,7 @@ function Household({
   return (
     <fieldset className="hh-wrap" disabled={busy} data-testid="house-editor">
       <div className="hh-state" role="status">
-        {message ||
-          (dirty
+        {(dirty
             ? tr("Niet opgeslagen", "Unsaved")
             : saved.draft
               ? tr("Bewaard concept", "Saved draft")
@@ -930,6 +935,15 @@ function Household({
             <HousePreview/>
           </div>
           {guideFirst && guide}
+          {roles === "broken" && (
+            <div className="hh-check" role="alert">
+              <p>{tr("Je keuze van apparaten is niet te lezen. De accu regelt zichzelf.",
+                "Your choice of devices cannot be read. The battery runs itself.")}</p>
+              <div>
+                <button type="button" onClick={() => goTo("sources")}>{tr("Bekijken", "View")} ›</button>
+              </div>
+            </div>
+          )}
           {problem === "changed" ? <div className="hh-compact">{check}</div> : screen !== "review" && check}
           {silent && note(tr("De metingen zijn nu niet op te halen.", "The readings are unavailable right now."))}
           <ul>{tree(get("grid")!)}</ul>
@@ -952,9 +966,11 @@ function Household({
           {editable && dirty && note(tr("Bewaar eerst je indeling om een apparaat toe te voegen.", "Save your layout first to add a device."))}
           <h3 className="hh-group">{tr("Meer", "More")}</h3>
           <div className="hh-more">
-            <button type="button" className="hh-link" data-row="sources" data-testid="open-sources" onClick={() => goTo("sources")}>
-              {tr("Waarmee EMS rekent", "What EMS calculates with")} ›
-            </button>
+            {roles && (
+              <button type="button" className="hh-link" data-row="sources" data-testid="open-sources" onClick={() => goTo("sources")}>
+                {tr("Waarmee EMS rekent", "What EMS calculates with")} ›
+              </button>
+            )}
             {editable && nodes.length < 48 && (
               <button type="button" className="hh-link" onClick={() => setScreen("add")}>
                 {tr("Onderdeel tekenen zonder koppeling", "Draw a part without linking")} ›
@@ -1083,6 +1099,7 @@ export function HouseSettings(props: {
           {tr("Je indeling is niet bereikbaar. Probeer opnieuw.", "Your layout is unavailable. Try again.")}
         </button>
         <AllDevices />
+        {props.more}
       </>
     );
   return data ? (

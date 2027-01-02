@@ -16,7 +16,8 @@ describe("one list for the home", () => {
       expect(parseAppHash(hash)).toMatchObject({ settingsSection: "house", settingsSectionKnown: true });
       expect(isHouseHash(hash)).toBe(true);
     }
-    expect(isHouseHash("#manage/settings/battery")).toBe(false);
+    for (const hash of ["#manage", "#manage/settings", "#manage/settings/home"]) expect(isHouseHash(hash)).toBe(true);
+    for (const hash of ["#manage/settings/battery", "#manage/system", "#"]) expect(isHouseHash(hash)).toBe(false);
     expect(parseAppHash("#manage/settings/battery/x").settingsSection).toBeUndefined();
   });
   it("matches a part of the layout with the device that measures it", () => {

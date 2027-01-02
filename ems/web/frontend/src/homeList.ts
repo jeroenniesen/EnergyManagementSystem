@@ -20,8 +20,12 @@ export function keyFromHash(hash: string): string {
     return "";
   }
 }
-export const isHouseHash = (hash: string) =>
-  [HOUSE, OLD].some((b) => hash.replace(/^#\/?/, "") === b || hash.replace(/^#\/?/, "").startsWith(b + "/"));
+/** Settings without a section opens the home as well. */
+export function isHouseHash(hash: string): boolean {
+  const raw = hash.replace(/^#\/?/, "");
+  return ["manage", "manage/settings", "manage/settings/home", HOUSE, OLD].includes(raw)
+    || [HOUSE, OLD].some((b) => raw.startsWith(b + "/"));
+}
 
 /** The same rule as `nodes_of` in ems/house_devices.py. */
 export function belongs(node: Node, d: HomeDevice): boolean {

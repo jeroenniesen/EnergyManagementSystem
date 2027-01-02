@@ -3,6 +3,7 @@ import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { pollVisible } from "./pollVisible";
+import { DeviceRoles } from "./DeviceRoles";
 import { DevicePage } from "./DevicePage";
 import { PlugIcon } from "./SmartPlugs";
 import { watts } from "./power";
@@ -251,6 +252,7 @@ export function AllDevices() {
             )}
           </small>
         )}
+        <DeviceRoles />
       </section>
   );
 }

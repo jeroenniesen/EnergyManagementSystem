@@ -168,7 +168,11 @@ def build_router(
             if not body.id.startswith("plug-"):
                 raise HTTPException(422, "unsupported")
             # The usual choice is not stored, so it follows another kind of appliance.
-            usual = usual_guard(plugs.kinds.get(body.id[5:]) or "other")
+            # Read it here: the names and kinds in memory are only refreshed every minute.
+            plug = next((t for t in await asyncio.to_thread(plugs.store.targets)
+                         if t["id"] == body.id[5:]), None)
+            appliance = plug and plug["purpose"] == "appliance"
+            usual = usual_guard(plug["kind"] if appliance else "other")
             care = with_choice(care, body.id, guard="" if body.guard == usual else body.guard)
         elif body.action == "measures":
             if not extra or body.measures not in MEASURES:

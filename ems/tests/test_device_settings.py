@@ -42,6 +42,8 @@ def record(**kw):
 
 
 class Home:
+    kind = "tv"
+
     def __init__(self, tmp_path, house=None, may=True):
         self.storage = SettingsStore(str(tmp_path / "s.sqlite"))
         self.settings = {"meters.p1_ip": "192.168.1.10", "connection.use_live_devices": True}
@@ -51,6 +53,8 @@ class Home:
             asyncio.run(self.storage.set_many({HOUSE: house}))
         self.devices = HouseDevices(self.storage, self.settings, read=self.read)
         plugs = SimpleNamespace(names={"a": "Was", "b": "Tv"}, kinds={"a": "washer", "b": "tv"},
+                                store=SimpleNamespace(targets=lambda: [
+                                    {"id": "b", "kind": self.kind, "purpose": "appliance"}]),
                                 latest={})
         self.plugs = plugs
         app = FastAPI()
@@ -292,5 +296,8 @@ def test_the_resident_chooses_another_guard_and_the_usual_one_is_not_stored(tmp_
     assert found[-1]["guard"] == "locked"
     assert home.post("plug-b", "guard", guard="direct").status_code == 200
     assert home.saved(KEY)["plug-b"]["guard"] == ""  # follows the kind again
+    home.kind = "freezer"  # just changed; the names and kinds in memory still say tv
+    assert home.post("plug-b", "guard", guard="direct").status_code == 200
+    assert home.saved(KEY)["plug-b"]["guard"] == "direct"
     assert home.post("solar", "guard", guard="ask").status_code == 422
     assert home.post("plug-b", "guard", guard="anders").status_code == 422

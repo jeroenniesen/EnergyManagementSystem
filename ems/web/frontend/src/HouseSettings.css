@@ -441,7 +441,6 @@
 @keyframes hh-slide {
   from {
     transform: translateX(40px);
-    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -159,6 +159,72 @@ test("an unfinished change in the layout survives looking at another device", as
   await expect(bar).toHaveCount(0);
 });
 
+test("the page of a plug keeps up when permission goes off and on again", async ({ page }) => {
+  const plug = device("plug-a", "plug", "Lamp", [entity("power", "Vermogen", 5), { key: "switch" }], {
+    plug: "a", purpose: "appliance", platform: "shelly", appliance: "lamp", switching: true, guard: "direct" }) as Record<string, unknown>;
+  flip(plug, true);
+  let slow = 0;
+  await page.route("**/api/devices", async (r) => {
+    const json = structuredClone({ ...overview, devices: [plug] });
+    if (slow) await new Promise((done) => setTimeout(done, slow));
+    await r.fulfill({ json });
+  });
+  await page.route("**/api/plugs?*", (r) => r.fulfill({ json: { editable: true, devices: [], others: [], parents: [], kinds: [] } }));
+  await page.route("**/api/settings/plugs", (r) => {
+    plug.switching = r.request().postDataJSON().switching;
+    return r.fulfill({ json: { ok: true } });
+  });
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/settings/plugs/command", (r) => {
+    const body = r.request().postDataJSON();
+    sent.push(body);
+    if (body.allow) plug.switching = true;
+    flip(plug, body.action === "turn_on");
+    return r.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/#manage/settings/house/plug-a");
+  const panel = page.getByTestId("device-page");
+  const toggle = panel.getByRole("switch", { name: "Lamp aan of uit" });
+  const allowed = panel.getByLabel("Aan en uit zetten in EMS");
+  await allowed.click();
+  await expect(allowed).not.toBeChecked();
+  slow = 700;
+  await toggle.click();
+  await page.getByRole("button", { name: "Ja, en zet uit" }).click();
+  await expect(page.getByText("Lamp staat uit")).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-checked", "false", { timeout: 200 }); // also before the list is read again
+  await expect(allowed).toBeChecked();
+  await toggle.click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).not.toHaveProperty("allow");
+});
+
+test("back from the settings page closes a device, and a part stays open while its meter changes", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#manage");
+  const editor = page.getByTestId("house-editor");
+  await editor.locator('[data-row="battery"]').click();
+  await expect(page.getByTestId("device-page")).toHaveAttribute("aria-label", /accu/i);
+  await page.goBack();
+  await expect(page).toHaveURL(/#manage$/);
+  await expect(page.getByTestId("device-page")).toHaveAttribute("aria-label", /meter/i);
+  await editor.locator('[data-row="battery"]').click();
+  await editor.getByLabel("Meten via").selectOption({ index: 0 });
+  await expect(editor.getByLabel("Aangesloten achter")).toBeVisible();
+});
+
+test("a phone says why a layout was not saved", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/#manage/settings/house");
+  const editor = page.getByTestId("house-editor");
+  await editor.getByRole("button", { name: /Onderdeel tekenen/ }).click();
+  await editor.getByRole("button", { name: /Tussenmeter/ }).click();
+  await page.route("**/api/settings/house", (r) => r.request().method() === "POST"
+    ? r.fulfill({ status: 409, json: { detail: "changed" } }) : r.fallback());
+  await editor.getByRole("button", { name: "Controleer indeling" }).filter({ visible: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "elders iets gewijzigd" })).toBeVisible();
+});
+
 test("a long value never squeezes the name on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   const charger = device("charger", "charger", "Laadpaal op de oprit", [
