@@ -299,3 +299,42 @@ def test_car_meter_cannot_return_as_submeter_under_another_address(live, monkeyp
             )
             assert result.status_code == 409 and result.json()["detail"] == "already_used"
         assert not c.get(HOUSE).json()["draft"]
+
+
+def test_device_check_reads_without_saving(live, monkeypatch):
+    from ems.sources import submeter
+
+    def read(ip, *, kind="kwh"):
+        if ip == "192.168.10.99":
+            raise httpx.ConnectError("offline")
+        return f"device:homewizard:{kind}", "Meter", -120
+
+    monkeypatch.setattr(submeter, "inspect", read)
+    app = live()
+    check = dict(action="device_check", kind="p1", ip="192.168.10.22")
+    with TestClient(app, headers=AUTH) as c:
+        assert c.post(HOUSE, json=check).status_code == 403  # simulated installation
+        app.state.installation_live = True
+        before = c.get("/api/settings").json()["values"]
+        assert c.post(HOUSE, json=check).json() == {
+            "source": "device:homewizard:p1", "model": "Meter", "watts": -120, "used": ""}
+        assert c.post(HOUSE, json=dict(check, kind="plug")).status_code == 422
+        assert c.post(HOUSE, json=dict(check, ip="192.168.10.99")).status_code == 422
+        meter = dict(check, kind="kwh")
+        pair = dict(action="meter_pair", ip=meter["ip"], revision=0, source="device:homewizard:kwh")
+        assert c.post(HOUSE, json=pair).is_success
+        assert c.post(HOUSE, json=meter).json()["used"] == "house"
+        assert c.get("/api/settings").json()["values"] == before
+
+
+def test_discovery_marks_devices_that_are_added():
+    from ems.settings import PEBLAR_CONNECTION
+    from ems.web.routes.house_import import KEY, linked_addresses
+
+    settings = {"connection.use_live_devices": True, "meters.p1_ip": "192.168.1.2",
+                "battery.indevolt_ip": "192.168.1.3", "battery.indevolt_ips_extra": "192.168.1.4"}
+    saved = {KEY: {"meters": {"x": {"ip": "192.168.1.5"}}},
+             PEBLAR_CONNECTION: {"ip": "192.168.1.6"}}
+    assert linked_addresses(saved, settings) == {f"192.168.1.{n}" for n in range(2, 7)}
+    # Addresses that are not in use yet can still be added.
+    assert linked_addresses({}, dict(settings, **{"connection.use_live_devices": False})) == set()

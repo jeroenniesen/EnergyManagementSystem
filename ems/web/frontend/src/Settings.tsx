@@ -1,3 +1,4 @@
+import { AddDevice } from "./AddDevice";
 import { AllDevices } from "./AllDevices";
 import { TibberVehicle } from "./TibberVehicle";
 import { BatteryOptions } from "./BatteryOptions";
@@ -176,6 +177,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     prices: "Energiecontract",
     consumers: "Apparaten",
     devices: "Alle apparaten",
+    "add-device": "Apparaat toevoegen",
     site: "Zon & locatie",
     control: "Bediening & veiligheid",
     planner: "Planner-economie",
@@ -197,6 +199,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
     prices: "Energy contract",
     consumers: "Appliances",
     devices: "All devices",
+    "add-device": "Add device",
     site: "Solar & location",
     control: "Control & safety",
     planner: "Planner economics",
@@ -213,6 +216,7 @@ const GROUP_TITLE = localized<Record<string, string>>({
 const GROUP_HINT = localized<Record<string, string>>({
   nl: {
     overview: "De laatste metingen van je batterij en meters.",
+    "add-device": "EMS zoekt zelf. Je kiest het apparaat en controleert de meting.",
     devices: "Alles wat EMS uitleest, met de laatste metingen.",
     diagnostics: "Controleer je batterij en de laatste meterstanden.",
     strategy: "Hoe de batterij wordt ingezet. De rest werkt prima op de standaardwaarden.",
@@ -241,6 +245,7 @@ const GROUP_HINT = localized<Record<string, string>>({
   },
   en: {
     overview: "Latest readings from your battery and meters.",
+    "add-device": "EMS searches by itself. You pick the device and check the reading.",
     devices: "Everything EMS reads, with the latest readings.",
     diagnostics: "Check your battery and the latest meter readings.",
     strategy: "How the battery is run. The rest is fine on defaults — tune only if you want to.",
@@ -1585,6 +1590,7 @@ export function Settings({
   present.add("overview");
   present.add("house");
   present.add("devices");
+  present.add("add-device");
   present.add("diagnostics");
   present.add("remote");
   present.add("away");
@@ -1602,7 +1608,7 @@ export function Settings({
   };
   const labels = [tr("Energie","Energy"),tr("Dagelijks","Everyday"),tr("Systeem","System")];
   const iconFor = (id:string) => ({
-    grid:"control", charger:"ev", house:"meters", devices:"overview", delivery:"notify", "@car":"ev",
+    grid:"control", charger:"ev", house:"meters", devices:"overview", "add-device":"connection", delivery:"notify", "@car":"ev",
     "@profile":"ui","@system":"diagnostics","@audit":"overview","@setup":"connection","@golive":"control"
   } as Record<string,string>)[id] ?? id;
   const q = search.trim().toLowerCase();
@@ -1654,7 +1660,8 @@ export function Settings({
     charger: (values["ev.charger_kw"]??"—")+" kW"+source("ev.charger_kw",tr("standaard","default"))+
       " · "+tr("Load balancing","Load balancing")+" "+(values["house.charger_load_balancing"]?tr("aan","on"):tr("uit","off")),
     meters:tr("P1 en tussenmeters","P1 and submeters"),
-    house:tr("Meter of apparaat toevoegen · Peblar · illustraties","Add meter or device · Peblar · artwork"),
+    house:tr("Wat achter welke meter zit · illustraties","What sits behind which meter · artwork"),
+    "add-device":tr("Slimme meter, thuisaccu, stekker, laadpaal en meer","Smart meter, home battery, plug, charger and more"),
     devices:tr("Metingen van accu, meters, laadpaal, auto en stekkers","Readings of battery, meters, charger, car and plugs"),
     strategy:tr("Elke nacht vol","Full every night")+" · "+(values["strategy.nightly_full"]?tr("Aan","On"):tr("Uit","Off")),
     battery:tr("Capaciteit, reserves en grenzen","Capacity, reserves and limits"),
@@ -2020,7 +2027,6 @@ export function Settings({
               {active==="ev" && taskList(["@car","charger","grid"])}
               {active==="meters" && taskList(["grid","charger"])}
               {(active === "house" || houseDirty) && <div hidden={active !== "house"}><HouseSettings
-                setup={isAdmin && !dirty && status !== "saving" ? onOpenSetup : undefined}
                 onCapacity={canConfigure && !dirty && !houseDirty && status !== "saving" ? kwh => {
                   setEdited(prev => ({ ...prev, "battery.usable_kwh": kwh }));
                   openSection("battery", "battery.usable_kwh");
@@ -2035,6 +2041,7 @@ export function Settings({
                   setEdited(prev => ({ ...prev, ...value }));
                 }} /></div>}
               {active === "devices" && <AllDevices />}
+              {active === "add-device" && <AddDevice unsaved={houseDirty} />}
               {(active === "overview" || active === "diagnostics") && (
                 <InstallationStatus values={values} diagnostic={active === "diagnostics"}
                   open={openSection} onStatus={setLiveStatus} />

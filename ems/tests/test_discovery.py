@@ -36,6 +36,8 @@ def test_classify_indevolt_needs_capacity_key():
     bat = classify_indevolt("192.168.1.50", {"142": 5.4, "606": 1000})
     assert bat is not None and bat.kind == "battery"
     assert bat.detail == "5.4 kWh · master"
+    # The device returns the role as a string.
+    assert "slave" in classify_indevolt("192.168.1.50", {"142": 5.4, "606": "1001"}).detail
     assert classify_indevolt("192.168.1.51", {"foo": 1}) is None
     assert classify_indevolt("192.168.1.52", ["142"]) is None
 

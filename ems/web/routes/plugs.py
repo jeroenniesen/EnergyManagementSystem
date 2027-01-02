@@ -112,6 +112,18 @@ class Plugs:
             else self.legacy(request)
         )
 
+    def address(self, platform, source):
+        """Where a plug answers, to match it with a device found on the network."""
+        find = getattr(self.adapters[platform], "address", None)
+        return find(source) if find else ""
+
+    async def addresses(self):
+        """Network addresses of the plugs that are linked already."""
+        if not self.enabled:
+            return set()
+        targets = await asyncio.to_thread(self.store.targets)
+        return {self.address(t["platform"], t["source"]) for t in targets} - {""}
+
     def parents(self):
         layout = self.ctx.house_layout
         return (
@@ -265,6 +277,7 @@ class Plugs:
                         kwh=reading.kwh,
                         usable=locked or reading.usable,
                         locked=locked,
+                        ip=self.address(platform, key),
                         linked=next((t["id"] for t in targets if t["platform"] == platform
                                      and t["source"] == key), ""),
                     )

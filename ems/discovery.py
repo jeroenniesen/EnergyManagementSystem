@@ -130,7 +130,11 @@ def classify_indevolt(ip: str, body: object) -> FoundDevice | None:
     if not isinstance(body, dict) or str(_K_CAPACITY) not in body:
         return None
     cap = body.get(str(_K_CAPACITY))
-    role = _ROLE_LABEL.get(body.get(str(_K_ROLE)))  # type: ignore[arg-type]
+    # The device returns the role register as a string ("1000"), as in sources/indevolt.py.
+    try:
+        role = _ROLE_LABEL.get(int(body.get(str(_K_ROLE))))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        role = None
     detail_parts = []
     if isinstance(cap, (int, float)) and cap > 0:
         detail_parts.append(f"{cap:g} kWh")

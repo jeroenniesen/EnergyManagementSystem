@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
@@ -301,6 +302,10 @@ def test_setup_wizard_post_targets_are_allowlisted():
             text,
         ),
     )
-    assert post_targets == {
-        "/api/setup/settings", "/api/system/restart", "/api/setup/discover",
-    }
+    assert post_targets == {"/api/setup/settings", "/api/system/restart"}
+    # Devices are added on their own screen, under the same rule.
+    flow = Path(__file__).parents[1] / "web/frontend/src"
+    added = (flow / "AddDevice.tsx").read_text() + (flow / "addDeviceFlow.ts").read_text()
+    # It reads Watch only to report a change, but never sends a control key.
+    assert added.replace('?.["control.dry_run"]', "").count('"control.') == 0
+    assert '"/api/settings", {' not in added

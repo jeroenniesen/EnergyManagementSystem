@@ -136,6 +136,32 @@ def build_router(
             )
         return {"ok": True}
 
+    async def device_check(request, body):
+        """Read one HomeWizard meter before anything is saved. First-time setup may use it too."""
+        owner = getattr(request.scope.get("auth_principal"), "kind", None) == "session"
+        live = getattr(request.app.state, "installation_live", False)
+        if not can_pair(request) or not (live or owner):
+            raise HTTPException(403, "local_admin_required")
+        kind = body.get("kind")
+        if kind not in ("p1", "kwh"):
+            raise HTTPException(422, "invalid_device")
+        try:
+            source, model, watts = await asyncio.wait_for(
+                asyncio.to_thread(submeter.inspect, body.get("ip"), kind=kind), 5
+            )
+        except (ValueError, httpx.HTTPError, TimeoutError, RecursionError):
+            raise HTTPException(422, "meter_unavailable") from None
+        used = ""
+        if kind == "kwh":
+            values = await storage.all()
+            if source in values.get(KEY, {}).get("meters", {}):
+                used = "house"
+            elif settings.get("connection.use_live_devices"):
+                for role in ("solar", "car"):
+                    if settings.get("meters." + role + "_ip") == body["ip"]:
+                        used = role
+        return {"source": source, "model": model, "watts": watts, "used": used}
+
     async def add_reading(data, source, item):
         data["labels"][source] = item["name"]
         if not data["at"] or reserved(settings, item["ip"]):
@@ -329,6 +355,8 @@ def build_router(
                     for k in ("usable_kwh", "max_charge_w", "max_discharge_w", "min_reserve_soc")
                 },
             }
+        if body.get("action") == "device_check":
+            return await device_check(request, body)
         if body.get("action") in ("meter_preview", "meter_pair"):
             return await meter(request, body)
         try:

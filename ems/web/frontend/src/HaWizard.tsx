@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./auth";
+import { tr } from "./i18n";
 import {
-  KIND_LABEL,
+  kindLabel,
   type HaProbeDevice,
   type HaProbeResult,
   type HaWizardStep,
@@ -18,13 +19,15 @@ type Props = {
   values: SettingsValues;
   canOperate?: boolean;
   onSaved?: () => void;
+  /** Set by the add-device route, which shows its own last screen. */
+  onDone?: () => void;
 };
 
 /**
  * Settings → Appliances: step-by-step Home Assistant link (#263).
  * Owns its own POSTs (consumers.ha.* are hidden from the generic schema list).
  */
-export function HaWizard({ values, canOperate = true, onSaved }: Props) {
+export function HaWizard({ values, canOperate = true, onSaved, onDone }: Props) {
   const connected = Boolean(values["consumers.ha.token.__set"]);
   const storedUrl = String(values["consumers.ha.url"] || "");
   const enabled = Boolean(values["consumers.ha.enabled"]);
@@ -71,7 +74,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
   function onUrlNext() {
     const check = validateHaUrlClient(url);
     if (!check.ok) {
-      setUrlHint(check.error ?? "Invalid address");
+      setUrlHint(check.error ?? null);
       setHttpWarn(false);
       return;
     }
@@ -97,11 +100,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
       });
       const data = (await r.json().catch(() => ({}))) as HaProbeResult & { detail?: string };
       if (r.status === 429) {
-        setError(
-          typeof data.detail === "string" && data.detail.trim()
-            ? data.detail
-            : "Too many connection tests — wait a minute and try again.",
-        );
+        setError(tr("Te veel controles achter elkaar. Wacht een minuut en probeer opnieuw.", "Too many connection tests. Wait a minute and try again."));
         return;
       }
       setProbe(data);
@@ -118,7 +117,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
       });
       setStep("pick");
     } catch {
-      setError("Couldn’t reach EMS to test the connection. Try again.");
+      setError(tr("Geen verbinding met EMS. Probeer opnieuw.", "Couldn’t reach EMS to test the connection. Try again."));
     } finally {
       setBusy(false);
     }
@@ -156,16 +155,18 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
         body: JSON.stringify(payload),
       });
       if (!r.ok) {
-        setError("Couldn’t save the Home Assistant link. Check the fields and try again.");
+        setError(tr("Opslaan is niet gelukt. Controleer de velden en probeer opnieuw.", "Couldn’t save the Home Assistant link. Check the fields and try again."));
+        return;
+      }
+      if (onDone) {
+        onDone();
         return;
       }
       setStep("done");
-      setStatusMsg(
-        "Saved. Use Apply & restart at the top of Settings so EMS starts using Home Assistant.",
-      );
+      setStatusMsg(tr("Opgeslagen. Start EMS opnieuw om Home Assistant te gebruiken.", "Saved. Restart EMS to start using Home Assistant."));
       onSaved?.();
     } catch {
-      setError("Couldn’t save the Home Assistant link.");
+      setError(tr("Opslaan is niet gelukt.", "Couldn’t save the Home Assistant link."));
     } finally {
       setBusy(false);
     }
@@ -178,17 +179,17 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
     try {
       const r = await apiFetch("/api/consumers/ha/disconnect", { method: "POST" });
       if (!r.ok) {
-        setError("Couldn’t disconnect Home Assistant.");
+        setError(tr("Ontkoppelen is niet gelukt.", "Couldn’t disconnect Home Assistant."));
         return;
       }
       setToken("");
       setProbe(null);
       setSelected(new Set());
       setStep("url");
-      setStatusMsg("Disconnected. Apply & restart to finish unloading the adapter.");
+      setStatusMsg(tr("Ontkoppeld. Start EMS opnieuw om dit af te ronden.", "Disconnected. Restart EMS to finish."));
       onSaved?.();
     } catch {
-      setError("Couldn’t disconnect Home Assistant.");
+      setError(tr("Ontkoppelen is niet gelukt.", "Couldn’t disconnect Home Assistant."));
     } finally {
       setBusy(false);
     }
@@ -200,8 +201,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
     <section className="ha-wizard" data-testid="ha-wizard">
       <h3 className="ha-wizard-title">Home Assistant</h3>
       <p className="ha-wizard-lead">
-        Link washers and dryers from Home Assistant. EMS only reads status — it never starts
-        cycles from here.
+        {tr("Koppel je wasmachine en droger via Home Assistant. EMS leest alleen de status en start niets.", "Link washers and dryers from Home Assistant. EMS only reads status and never starts a cycle.")}
       </p>
 
       {statusMsg && (
@@ -218,8 +218,8 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
       {step === "status" && connected && (
         <div className="ha-wizard-panel" data-testid="ha-wizard-connected">
           <p>
-            <strong>{enabled ? "Connected" : "Token saved (disabled)"}</strong>
-            {storedUrl ? <> — {storedUrl}</> : null}
+            <strong>{enabled ? tr("Verbonden", "Connected") : tr("Token bewaard (uit)", "Token saved (disabled)")}</strong>
+            {storedUrl ? <> · {storedUrl}</> : null}
           </p>
           <div className="ha-wizard-actions">
             <button
@@ -229,7 +229,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               onClick={beginConnect}
               data-testid="ha-wizard-replace"
             >
-              Replace token
+              {tr("Token vervangen", "Replace token")}
             </button>
             <button
               type="button"
@@ -238,7 +238,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               onClick={() => void disconnect()}
               data-testid="ha-wizard-disconnect"
             >
-              Disconnect
+              {tr("Ontkoppelen", "Disconnect")}
             </button>
           </div>
         </div>
@@ -247,7 +247,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
       {step === "url" && (
         <div className="ha-wizard-panel" data-testid="ha-wizard-step-url">
           <label className="ha-wizard-label" htmlFor="ha-url">
-            Home Assistant address
+            {tr("Adres van Home Assistant", "Home Assistant address")}
           </label>
           <input
             id="ha-url"
@@ -260,8 +260,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
             data-testid="ha-wizard-url"
           />
           <p className="ha-wizard-hint">
-            Examples: <code>http://homeassistant.local:8123</code> or your Nabu Casa URL
-            {" "}(<code>https://….ui.nabu.casa</code>).
+            {tr("Bijvoorbeeld http://homeassistant.local:8123 of je Nabu Casa-adres.", "For example http://homeassistant.local:8123 or your Nabu Casa address.")}
           </p>
           {urlHint && <p className="ha-wizard-error">{urlHint}</p>}
           <div className="ha-wizard-actions">
@@ -272,7 +271,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               onClick={onUrlNext}
               data-testid="ha-wizard-url-next"
             >
-              Next
+              {tr("Verder", "Next")}
             </button>
           </div>
         </div>
@@ -282,13 +281,12 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
         <div className="ha-wizard-panel" data-testid="ha-wizard-step-create">
           {httpWarn && (
             <p className="ha-wizard-warn" data-testid="ha-wizard-http-warn">
-              You’re using http:// with a non-local host. Prefer https:// outside your home
-              network — the long-lived token would otherwise travel in cleartext.
+              {tr("Dit adres is buiten je thuisnetwerk en niet beveiligd. Gebruik https://, anders is je token onderweg te lezen.", "This address is outside your home network and not secured. Use https://, or your token can be read on the way.")}
             </p>
           )}
           <ol className="ha-wizard-steps">
             <li>
-              Open{" "}
+              {tr("Open", "Open")}{" "}
               <a
                 href={tokenCreateUrl(url)}
                 target="_blank"
@@ -297,11 +295,11 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               >
                 {tokenCreateUrl(url)}
               </a>
-              {" "}(Profile → Security).
+              {" "}{tr("(Profiel → Beveiliging).", "(Profile → Security).")}
             </li>
-            <li>Under <strong>Long-lived access tokens</strong>, choose <strong>Create token</strong>.</li>
-            <li>Name it <strong>EMS</strong> and create it.</li>
-            <li>Copy the token now — Home Assistant shows it only once.</li>
+            <li>{tr("Kies bij Langlevende toegangstokens voor Token aanmaken.", "Under Long-lived access tokens, choose Create token.")}</li>
+            <li>{tr("Noem de token EMS en maak hem aan.", "Name it EMS and create it.")}</li>
+            <li>{tr("Kopieer de token meteen. Home Assistant toont hem maar één keer.", "Copy the token now. Home Assistant shows it only once.")}</li>
           </ol>
           <div className="ha-wizard-actions">
             <button
@@ -310,7 +308,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               disabled={busy}
               onClick={() => setStep("url")}
             >
-              Back
+              {tr("Terug", "Back")}
             </button>
             <button
               type="button"
@@ -319,7 +317,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               onClick={() => setStep("paste_token")}
               data-testid="ha-wizard-create-next"
             >
-              I have the token
+              {tr("Ik heb de token", "I have the token")}
             </button>
           </div>
         </div>
@@ -329,12 +327,11 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
         <div className="ha-wizard-panel" data-testid="ha-wizard-step-paste">
           {httpWarn && (
             <p className="ha-wizard-warn" data-testid="ha-wizard-http-warn">
-              You’re using http:// with a non-local host. Prefer https:// outside your home
-              network — the long-lived token would otherwise travel in cleartext.
+              {tr("Dit adres is buiten je thuisnetwerk en niet beveiligd. Gebruik https://, anders is je token onderweg te lezen.", "This address is outside your home network and not secured. Use https://, or your token can be read on the way.")}
             </p>
           )}
           <label className="ha-wizard-label" htmlFor="ha-token">
-            Long-lived access token
+            {tr("Toegangstoken", "Long-lived access token")}
           </label>
           <div className="ha-wizard-token-row">
             <input
@@ -353,7 +350,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               onClick={() => setShowToken((v) => !v)}
               data-testid="ha-wizard-token-toggle"
             >
-              {showToken ? "Hide" : "Show"}
+              {showToken ? tr("Verberg", "Hide") : tr("Toon", "Show")}
             </button>
           </div>
           <div className="ha-wizard-actions">
@@ -363,7 +360,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               disabled={busy}
               onClick={() => setStep("create_token")}
             >
-              Back
+              {tr("Terug", "Back")}
             </button>
             <button
               type="button"
@@ -375,7 +372,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               }}
               data-testid="ha-wizard-paste-next"
             >
-              Next
+              {tr("Verder", "Next")}
             </button>
           </div>
         </div>
@@ -385,11 +382,10 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
         <div className="ha-wizard-panel" data-testid="ha-wizard-step-test">
           {httpWarn && (
             <p className="ha-wizard-warn" data-testid="ha-wizard-http-warn">
-              You’re using http:// with a non-local host. Prefer https:// outside your home
-              network — the long-lived token would otherwise travel in cleartext.
+              {tr("Dit adres is buiten je thuisnetwerk en niet beveiligd. Gebruik https://, anders is je token onderweg te lezen.", "This address is outside your home network and not secured. Use https://, or your token can be read on the way.")}
             </p>
           )}
-          <p>EMS will ask Home Assistant for appliance entities (read-only).</p>
+          <p>{tr("EMS vraagt Home Assistant welke apparaten er zijn.", "EMS asks Home Assistant which appliances there are.")}</p>
           <div className="ha-wizard-actions">
             <button
               type="button"
@@ -397,7 +393,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               disabled={busy}
               onClick={() => setStep("paste_token")}
             >
-              Back
+              {tr("Terug", "Back")}
             </button>
             <button
               type="button"
@@ -406,7 +402,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               onClick={() => void runTest()}
               data-testid="ha-wizard-test"
             >
-              {busy ? "Testing…" : "Test connection"}
+              {busy ? tr("Controleren…", "Testing…") : tr("Controleer verbinding", "Test connection")}
             </button>
           </div>
         </div>
@@ -414,9 +410,9 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
 
       {step === "pick" && (
         <div className="ha-wizard-panel" data-testid="ha-wizard-step-pick">
-          <p className="ha-wizard-hint">{probe?.summary ?? "Choose appliances to show in Insights."}</p>
+          <p className="ha-wizard-hint">{tr("Kies de apparaten die je in EMS wilt zien.", "Choose the appliances you want to see in EMS.")}</p>
           {probe?.warning === "no_devices" && (
-            <p className="ha-wizard-warn">{probe.message}</p>
+            <p className="ha-wizard-warn">{tr("Geen wasmachine of droger gevonden. Je kunt een apparaat zelf toevoegen.", "No washer or dryer found. You can add an appliance yourself.")}</p>
           )}
           <ul className="ha-wizard-devices">
             {devices.map((d) => (
@@ -431,7 +427,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
                   />
                   <span>{d.name}</span>
                   <span className="ha-wizard-kind">
-                    {KIND_LABEL[d.kind] ?? KIND_LABEL.other}
+                    {kindLabel(d.kind)}
                   </span>
                 </label>
               </li>
@@ -439,7 +435,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
           </ul>
           <div className="ha-wizard-manual">
             <label className="ha-wizard-label" htmlFor="ha-manual">
-              Add entity id manually
+              {tr("Apparaat zelf toevoegen met de entiteit-ID", "Add entity id manually")}
             </label>
             <div className="ha-wizard-token-row">
               <input
@@ -458,7 +454,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
                 onClick={addManual}
                 data-testid="ha-wizard-manual-add"
               >
-                Add
+                {tr("Toevoegen", "Add")}
               </button>
             </div>
             {[...selected]
@@ -482,7 +478,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               disabled={busy}
               onClick={() => setStep("test")}
             >
-              Back
+              {tr("Terug", "Back")}
             </button>
             <button
               type="button"
@@ -491,7 +487,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               onClick={() => void saveConnection()}
               data-testid="ha-wizard-save"
             >
-              {busy ? "Saving…" : "Save & finish"}
+              {busy ? tr("Opslaan…", "Saving…") : tr("Opslaan", "Save")}
             </button>
           </div>
         </div>
@@ -500,12 +496,10 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
       {step === "done" && (
         <div className="ha-wizard-panel" data-testid="ha-wizard-step-done">
           <p>
-            Home Assistant is saved
-            {selected.size > 0 ? ` with ${selected.size} selected appliance${selected.size === 1 ? "" : "s"}` : ""}.
+            {tr("Home Assistant is opgeslagen.", "Home Assistant is saved.")}
           </p>
           <p className="ha-wizard-hint">
-            Restart is required for the URL and token. Use <strong>Apply &amp; restart</strong> when
-            the banner appears.
+            {tr("Start EMS nog één keer opnieuw.", "Restart EMS once more.")}
           </p>
           <div className="ha-wizard-actions">
             <button
@@ -514,7 +508,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
               onClick={() => setStep("status")}
               data-testid="ha-wizard-done"
             >
-              Done
+              {tr("Klaar", "Done")}
             </button>
           </div>
         </div>
@@ -529,7 +523,7 @@ export function HaWizard({ values, canOperate = true, onSaved }: Props) {
             onClick={beginConnect}
             data-testid="ha-wizard-start"
           >
-            Connect Home Assistant
+            {tr("Koppel Home Assistant", "Connect Home Assistant")}
           </button>
         </div>
       )}

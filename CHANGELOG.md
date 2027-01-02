@@ -5,6 +5,15 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Add every device the same way: choose **Add device** under Settings → My
+  home. EMS searches by itself. Pick the device, give access only if it asks
+  for it, check a live reading and choose Add. All towers of one home battery
+  appear as one device. Setup, All devices, My home and Insights now lead here.
+- EMS waits for the button press on a HomeWizard plug by itself. A new energy
+  meter or charger joins your layout right away when the readings fit.
+- One restart at the end is enough after adding several devices.
+- Linking Home Assistant is now available in Dutch.
+
 ## [0.49.0] - 2027-01-01
 
 - Settings → My home → All devices shows everything EMS reads in one place:

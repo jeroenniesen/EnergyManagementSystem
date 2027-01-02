@@ -5,6 +5,7 @@ export const SETTINGS_SECTION_IDS = [
   "overview",
   "house",
   "devices",
+  "add-device",
   "diagnostics",
   "connection",
   "meters",
