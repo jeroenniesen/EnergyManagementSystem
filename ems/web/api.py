@@ -3333,6 +3333,9 @@ def create_app(
                 )
                 restored = open_incidents_from_notifications(rows)
                 for device, st in restored.items():
+                    uid = {"p1": "grid", "charger-meter": "charger"}.get(device, device)
+                    if st.incident_since and house_devices.forgets(uid, st.incident_since):
+                        continue
                     _device_unreachable_state[device] = st
             except Exception:
                 _log.warning("device-unreachable restore failed (non-fatal)", exc_info=True)
@@ -8291,7 +8294,8 @@ def create_app(
 
     app.include_router(build_device_settings_router(
         house_devices, plugs, audit_store, _now_utc, _legacy_owner,
-        lambda layout: setattr(ctx, "house_layout", layout)))
+        lambda layout: setattr(ctx, "house_layout", layout),
+        lambda req: _effective_web_token() is not None and _legacy_owner(req)))
     app.include_router(build_devices_router(
         ctx, plugs,
         lambda: (control_ctx.tower_cache["towers"], control_ctx.tower_cache["at"]),

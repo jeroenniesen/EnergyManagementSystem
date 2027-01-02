@@ -64,6 +64,13 @@ class HouseDevices:
     def tells(self, uid: str, what: str = "offline") -> bool:
         return self.choice(uid).get(what, what == "offline" and uid in ALWAYS_TOLD) is True
 
+    def forgets(self, uid: str, incident: datetime) -> bool:
+        """Was the message turned on or off after this outage began?"""
+        try:
+            return datetime.fromisoformat(self.choice(uid)["offline_since"]) > incident
+        except (KeyError, TypeError, ValueError):
+            return False
+
     def label(self, uid: str, brand: str = "") -> tuple[str, str]:
         """Name and room. A new layout calls the charger by its brand: that is no name yet."""
         own = self.choice(uid)
@@ -123,18 +130,26 @@ class HouseDevices:
     def watched(self, freshness: Any, charger: Any, plugs: Any) -> list[tuple]:
         """Devices with a message when they drop out: id, name, last reading. Caches only."""
         found: list[tuple] = []
+        own: tuple | None = None
         for uid, signal, name in (("solar", "solar", "Zonnepanelen"),
                                   ("car-meter", "ev", "Meter van de laadpaal")):
             if freshness is not None:
                 found.append((uid, self.label(uid)[0] or name, freshness.last_update(signal)))
         if charger is not None:
             found = [f for f in found if f[0] != "car-meter"]
-            found.append(("charger", self.label("charger")[0] or "Laadpaal", charger.at))
+            name = self.label("charger")[0] or "Laadpaal"
+            found.append(("charger", name, charger.at))
+            # Its own meter is part of the same device, so the same choice covers it.
+            if freshness is not None and self.tells("charger"):
+                own = ("charger-meter", f"Meter van {name}", freshness.last_update("ev"))
         found += [(m["uid"], m["name"], self.latest.get(m["source"], (None, None))[1])
                   for m in self.meters()]
         for uid, name in getattr(plugs, "names", {}).items():
-            found.append(("plug-" + uid, name, plugs.latest.get(uid, (None, None))[1]))
-        return [f for f in found if self.tells(f[0])]
+            reading, at = plugs.latest.get(uid, (None, None))
+            if reading is not None:  # a hub can keep repeating the value of a plug that is gone
+                at = datetime.fromtimestamp(reading.measured_at(at.timestamp()), UTC)
+            found.append(("plug-" + uid, name, at))
+        return [f for f in found if self.tells(f[0])] + ([own] if own else [])
 
 
 def with_choice(care: dict, uid: str, **change: Any) -> dict:

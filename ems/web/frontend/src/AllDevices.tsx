@@ -107,6 +107,12 @@ export function since(d: HomeDevice): string {
     : tr("Verouderd", "Outdated");
 }
 
+/** The meter inside a charger can fail while the charger itself still answers. */
+export function partTrouble(d: HomeDevice): string {
+  const bad = d.parts.find((p) => p.id === "car-meter" && p.state !== "fresh");
+  return bad ? say(bad.name) + ": " + since(bad).toLowerCase() : "";
+}
+
 export function Rows({ device, rows }: { device: HomeDevice; rows: Entity[] }) {
   return (
     <dl className="sp-rows">
@@ -132,6 +138,7 @@ export function DeviceRow({ device: d, open }: { device: HomeDevice; open?: () =
         <b>{say(d.name)}</b>
         <small>{[d.brand, d.room, purpose !== say(d.name) && purpose].filter(Boolean).join(" · ")}</small>
         {trouble && <small className="sp-warn">{since(d)}</small>}
+        {partTrouble(d) && <small className="sp-warn">{partTrouble(d)}</small>}
       </span>
       <b className="sp-now">{summary(d)}</b>
       <Icon name="next" />

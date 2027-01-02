@@ -66,6 +66,17 @@ def _relabel(record: dict, uid: str, body: Change) -> dict:
     return result
 
 
+def _charger_below(nodes: list[dict], meter: str) -> bool:
+    above = {n["id"]: n.get("parent") for n in nodes}
+    for node in nodes:
+        at = node["id"] if node["kind"] == "charger" else None
+        while at:
+            if at == meter:
+                return True
+            at = above.get(at)
+    return False
+
+
 def _without(record: dict, uid: str) -> dict:
     """Take one meter out. What hung under it moves to where the meter was."""
     result = deepcopy(record)
@@ -74,12 +85,16 @@ def _without(record: dict, uid: str) -> dict:
         gone = next((n for n in nodes if "meter-" + n["id"] == uid), None)
         if gone is None:
             continue
-        if any(n.get("scope") == gone["id"] or (n is not gone and gone["source"] in
+        source = gone.get("source")
+        if any(n.get("scope") == gone["id"] or (source and n is not gone and source in
                (n.get("source"), n.get("witness"))) for n in nodes):
+            raise HTTPException(409, "in_use")
+        # The limit of this group also limits the charging advice. Never lift it unnoticed.
+        if gone.get("limits") and _charger_below(nodes, gone["id"]):
             raise HTTPException(409, "in_use")
         nodes.remove(gone)
         # Forget its address too, so the same meter can be added again later.
-        result["meters"].pop(gone["source"], None)
+        result["meters"].pop(source, None)
         for node in nodes:
             if node.get("parent") == gone["id"]:
                 node["parent"] = gone["parent"]
@@ -93,17 +108,23 @@ def build_router(
     now_utc: Callable[[], datetime],
     legacy: Callable[[Request], bool],
     activated: Callable[[Layout], None],
+    pairing: Callable[[Request], bool],
 ) -> APIRouter:
     router = APIRouter()
 
     async def replace(request: Request, record: dict, values: dict, body: Change) -> dict:
         """The same place in the house, measured by another meter or on a new address."""
-        if not getattr(request.app.state, "installation_live", False):
+        # Without accounts this needs the token of EMS, like linking a meter does.
+        if (not getattr(request.app.state, "installation_live", False)
+                or not may_manage(request, pairing)):
             raise HTTPException(403, "local_admin_required")
         old = next((m for m in house.meters() if m["uid"] == body.id), None)
         if old is None:
             raise HTTPException(404, "missing")
-        if body.ip != old["ip"] and body.ip in linked_addresses(values, house.settings):
+        # A meter that only an older layout remembers is free to use again.
+        others = {m["source"]: m for m in house.meters() if m["uid"] != body.id}
+        roles = linked_addresses({k: v for k, v in values.items() if k != HOUSE}, house.settings)
+        if body.ip in roles | {m["ip"] for m in others.values()}:
             raise HTTPException(409, "already_used")
         try:
             source, _, _ = await asyncio.wait_for(asyncio.to_thread(submeter.read, body.ip), 5)
@@ -111,8 +132,7 @@ def build_router(
                     for k in ROLE_KEYS if (ip := house.settings.get(k))]
         except (ValueError, httpx.HTTPError, TimeoutError, RecursionError, OSError):
             raise HTTPException(422, "meter_unavailable") from None
-        meters = record.get("meters") or {}
-        if source in keys or (source != old["source"] and source in meters):
+        if source in keys or source in others:
             raise HTTPException(409, "already_used")
         result = deepcopy(record)
         entry = result["meters"].pop(old["source"])
@@ -139,7 +159,9 @@ def build_router(
                 body.id.startswith("plug-") and can_be_done(plugs.kinds.get(body.id[5:], ""))
             ):
                 raise HTTPException(422, "unsupported")
-            care = with_choice(care, body.id, **{body.alert: body.on})
+            # An outage from before this moment belongs to the previous choice.
+            care = with_choice(care, body.id, **{
+                body.alert: body.on, body.alert + "_since": now_utc().isoformat()})
         elif body.action == "measures":
             if not extra or body.measures not in MEASURES:
                 raise HTTPException(422, "unsupported")

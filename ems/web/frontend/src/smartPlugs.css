@@ -343,3 +343,7 @@
 .settings-content-inner:has(.dp) > :is(.settings-section-head, .task-parent) {
   display: none;
 }
+.sp.dp {
+  margin-top: 0;
+  padding-top: 0;
+}

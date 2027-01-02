@@ -95,6 +95,7 @@ class Plugs:
         self.names: dict[str, str] = {}
         self.kinds: dict[str, str] = {}
         self.cycles: dict[str, Cycle] = {}
+        self.finished: list[tuple] = []
         self.on_done = None  # set by the app: tells that an appliance is done
         self.limiter = FixedWindowRateLimiter(max_calls=40, window_seconds=60)
         self.ready = False
@@ -238,24 +239,30 @@ class Plugs:
         if readings:
             await asyncio.to_thread(self.store.record, readings, now.timestamp(), asked)
 
-        await self._finished(targets, readings, now)
+        self._finished(targets, readings, now)
 
     def _describe(self, targets):
         self.names = {t["id"]: t["name"] for t in targets}
         self.kinds = {t["id"]: t["kind"] if t["purpose"] == "appliance" else ""
                       for t in targets}
 
-    async def _finished(self, targets, readings, now):
+    def _finished(self, targets, readings, now):
         self._describe(targets)
         self.cycles = {k: v for k, v in self.cycles.items() if k in self.names}
         for uid, value in readings.items():
             cycle = self.cycles.setdefault(uid, Cycle())
             started = cycle.observe(self.kinds[uid], value.watts, now)
-            if started and self.on_done:
-                try:
-                    await self.on_done(uid, self.names[uid], started)
-                except Exception:
-                    _log.warning("Appliance notice failed")
+            if started:
+                self.finished.append((uid, self.names[uid], started))
+
+    async def _tell(self):
+        """Outside the lock: a slow push service may not hold up switching a plug."""
+        finished, self.finished = self.finished, []
+        for item in finished if self.on_done else []:
+            try:
+                await self.on_done(*item)
+            except Exception:
+                _log.warning("Appliance notice failed")
 
     def expire(self):
         now = time.monotonic()
@@ -268,6 +275,7 @@ class Plugs:
                     self.expire()
                 if self.enabled:
                     await self.sample()
+                    await self._tell()
             except Exception:
                 _log.warning("Smart plug sample unavailable")
             await asyncio.sleep(60)

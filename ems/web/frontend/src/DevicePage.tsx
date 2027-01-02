@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openAddDevice } from "./addDeviceFlow";
-import { Rows, isOn, say, shown, since, type HomeDevice } from "./AllDevices";
+import { Rows, isOn, partTrouble, say, shown, since, type HomeDevice } from "./AllDevices";
 import { apiFetch } from "./auth";
 import { choices, deviceHash, expectedLimits, headline, typed } from "./devicePage";
 import { CarPicker, parseScheduleClient, type CarModel } from "./ev";
@@ -92,7 +92,7 @@ const DIRECTIONS: [number, string, string][] = [
   [0, "Zuid", "South"], [45, "Zuidwest", "South-west"], [90, "West", "West"], [135, "Noordwest", "North-west"],
 ];
 
-export function DevicePage({ device: d, editable, manage, back, reload, onSaved }: {
+export function DevicePage({ device, editable, manage, back, reload, onSaved }: {
   device: HomeDevice;
   /** Plugs may be changed here. */
   editable: boolean;
@@ -102,7 +102,24 @@ export function DevicePage({ device: d, editable, manage, back, reload, onSaved 
   reload: () => void;
   onSaved?: (values: Values, configured?: string[]) => void;
 }) {
+  // What was just saved counts at once, also before the list has been read again.
+  const [changed, remember] = useState<Partial<HomeDevice>>({});
+  const d = { ...device, ...changed };
+  const now = useRef(d);
+  now.current = d;
+  const keep = (part: Partial<HomeDevice>) => {
+    now.current = { ...now.current, ...part };
+    remember((old) => ({ ...old, ...part }));
+  };
+  // One change after the other. Fields stay usable meanwhile, so no tap gets lost.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const inOrder = <T,>(run: () => Promise<T>): Promise<T> => {
+    const next = queue.current.then(run);
+    queue.current = next.catch(() => undefined);
+    return next;
+  };
   const [config, configure] = useState<Config>();
+  const known = useRef<Config>(undefined);
   const [failed, fail] = useState(false);
   const [plugs, know] = useState<PlugInfo>();
   const [cars, list] = useState<CarModel[]>([]);
@@ -123,6 +140,7 @@ export function DevicePage({ device: d, editable, manage, back, reload, onSaved 
       const r = await apiFetch("/api/settings");
       const body = r.ok ? await r.json() : null;
       if (!body?.values) throw Error();
+      known.current = body;
       configure(body);
       fail(false);
       return body as Config;
@@ -176,38 +194,42 @@ export function DevicePage({ device: d, editable, manage, back, reload, onSaved 
     }
     return null;
   }
-  const own = async (change: Record<string, unknown>) => {
+  const own = (change: Record<string, unknown>, part: Partial<HomeDevice> = {}) => inOrder(async () => {
     const ok = await post("/api/settings/devices", { id: d.id, ...change });
-    if (ok) reload();
+    if (ok) {
+      keep(part);
+      reload();
+    }
     return !!ok;
-  };
-  async function set(patch: Values) {
+  });
+  const set = (patch: Values) => inOrder(async () => {
     const keys = Object.keys(patch);
-    const limits = expectedLimits(keys[0], config?.values ?? {}, config?.configured_limits);
+    const limits = expectedLimits(keys[0], known.current?.values ?? {}, known.current?.configured_limits);
     const ok = await post("/api/settings", patch, limits ? { "X-EMS-Expected-Limits": limits } : {});
     if (ok?.restart_required) window.dispatchEvent(new Event("ems:restart-needed"));
-    const now = await load();
-    if (now) onSaved?.(now.values, now.configured_limits);
+    const fresh = await load();
+    if (fresh) onSaved?.(fresh.values, fresh.configured_limits);
     if (ok) reload();
     return !!ok;
-  }
-  const plugEdit = async (change: Record<string, unknown>) => {
-    const parent = plugs?.parents.some((p) => p.id === d.parent) ? d.parent : "";
+  });
+  const plugEdit = (part: Partial<HomeDevice>) => inOrder(async () => {
+    const to = { ...now.current, ...part };
     const ok = await post("/api/settings/plugs", {
-      action: "edit", platform: d.platform, id: d.plug, name: say(d.name), room: d.room, kind: d.appliance ?? "other",
-      parent, purpose: d.purpose, switching: d.switching, ...change,
+      action: "edit", platform: d.platform, id: d.plug, name: say(to.name), room: to.room, kind: to.appliance ?? "other",
+      parent: plugs?.parents.some((p) => p.id === to.parent) ? to.parent : "", purpose: to.purpose, switching: to.switching,
     });
     if (ok) {
+      keep(part);
       window.dispatchEvent(new Event("ems-plugs-updated"));
       reload();
     }
     return !!ok;
-  };
-  const command = async (change: Record<string, unknown>) => {
+  });
+  const command = (change: Record<string, unknown>) => inOrder(async () => {
     const ok = await post("/api/settings/plugs/command", { id: d.plug, ...change }, {}, change.action ? "" : undefined);
     if (ok) reload();
     return !!ok;
-  };
+  });
 
   if (relinking && d.plug)
     return (
@@ -258,12 +280,13 @@ export function DevicePage({ device: d, editable, manage, back, reload, onSaved 
       value={what === "name" ? say(d.name) : d.room} empty={what === "room" ? tr("Niet ingevuld", "Not set") : undefined}
       save={async (value) => {
         if (what === "name" && !value) return false;
-        return isPlug ? plugEdit({ [what]: value }) : own({ action: "label", [what]: value });
+        const part = what === "name" ? { name: { nl: value, en: value } } : { room: value };
+        return isPlug ? plugEdit(part) : own({ action: "label", [what]: value }, part);
       }}
     />
   );
   const alert = (what: "offline" | "done", label: string, hint?: string) => d.alerts?.[what] !== undefined && (
-    <Switch label={label} hint={hint} on={d.alerts[what]!} save={(on) => void own({ action: "alert", alert: what, on })} />
+    <Switch label={label} hint={hint} on={d.alerts[what]!} save={(on) => void own({ action: "alert", alert: what, on }, { alerts: { ...now.current.alerts!, [what]: on } })} />
   );
   const link = (label: string, hash: string, value = "") => (
     <button type="button" className="dp-row" onClick={() => { window.location.hash = hash; }}>
@@ -312,13 +335,15 @@ export function DevicePage({ device: d, editable, manage, back, reload, onSaved 
         {text("room")}
         {d.purpose === "appliance" && (
           <Pick label={tr("Soort apparaat", "Kind of appliance")} value={d.appliance ?? "other"}
-            options={plugs.kinds.map((k) => [k.id, say(k)])} save={(kind) => plugEdit({ kind })} />
+            options={plugs.kinds.map((k) => [k.id, say(k)])} save={(appliance) => plugEdit({ appliance })} />
         )}
         {alert("done", tr("Bericht als hij klaar is", "Message when it is done"))}
         {alert("offline", offline)}
         <Pick label={tr("Wat meet deze stekker?", "What does this plug measure?")} value={d.purpose ?? "appliance"}
           options={[["appliance", tr("Een apparaat", "An appliance")], ["car", tr("Het laden van de auto", "Charging the car")],
-            ["solar", tr("Zonnepanelen", "Solar panels")]]} save={(purpose) => plugEdit({ purpose })} />
+            ["solar", tr("Zonnepanelen", "Solar panels")]]} save={async (purpose) =>
+              window.confirm(tr("Iets anders laten meten? De geschiedenis tot nu toe wordt apart bewaard.",
+                "Measure something else? The history so far is kept separately.")) && plugEdit({ purpose })} />
         {plugs.parents.length > 0 && (
           <Pick label={tr("Gemeten door", "Measured by")} value={plugs.parents.some((p) => p.id === d.parent) ? d.parent! : ""}
             options={[["", tr("Huis", "Home")], ...plugs.parents.map((p): [string, string] => [p.id, p.name])]}
@@ -375,7 +400,7 @@ export function DevicePage({ device: d, editable, manage, back, reload, onSaved 
         <Pick label={tr("Wat meet hij?", "What does it measure?")} value={d.measures ?? ""}
           options={[["", tr("Nog kiezen", "Not chosen")], ["pump", tr("Warmtepomp", "Heat pump")],
             ["boiler", "Boiler"], ["other", tr("Iets anders", "Something else")]]}
-          save={(measures) => own({ action: "measures", measures })} />
+          save={(measures) => own({ action: "measures", measures }, { measures })} />
         {alert("offline", offline)}
       </>
     );
@@ -543,6 +568,7 @@ export function DevicePage({ device: d, editable, manage, back, reload, onSaved 
           <span>{[on === undefined ? "" : on ? tr("Staat aan", "Is on") : tr("Staat uit", "Is off"), ...status]
             .filter(Boolean).join(" · ")}</span>
           {(d.access_lost || d.state !== "fresh") && <span className="sp-warn">{since(d)}</span>}
+          {partTrouble(d) && <span className="sp-warn">{partTrouble(d)}</span>}
         </div>
         {may && d.actions.filter((a) => a.allowed && !(on === true && a.key === "turn_on") &&
           !(on === false && a.key === "turn_off")).map((a) => (
@@ -568,7 +594,7 @@ export function DevicePage({ device: d, editable, manage, back, reload, onSaved 
       {may && settings && (
         <>
           <h4>{tr("Instellen", "Settings")}</h4>
-          <fieldset className="dp-card" disabled={busy}>{settings}</fieldset>
+          <fieldset className="dp-card">{settings}</fieldset>
         </>
       )}
       {may && !settings && !isPlug && d.kind !== "appliance" && (
@@ -578,7 +604,7 @@ export function DevicePage({ device: d, editable, manage, back, reload, onSaved 
       {may && connection && (
         <>
           <h4>{tr("Verbinding", "Connection")}</h4>
-          <fieldset className="dp-card" disabled={busy}>{connection}</fieldset>
+          <fieldset className="dp-card">{connection}</fieldset>
         </>
       )}
       <details className="dp-card">

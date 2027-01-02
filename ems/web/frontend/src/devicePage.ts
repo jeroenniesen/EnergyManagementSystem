@@ -25,7 +25,9 @@ export function choices(usual: number[], now: unknown, min = -Infinity, max = In
 
 /** A typed number with a comma or a point. Undefined when it is no number or out of range. */
 export function typed(text: string, min = -Infinity, max = Infinity): number | undefined {
-  const clean = text.trim().replace(",", ".");
+  // 5.400 and 5,400 are five thousand. 0.125 is not.
+  const plain = text.trim().replace(/^([1-9]\d{0,2})(?:[.,](\d{3}))+(?![\d])/, (s) => s.replace(/[.,]/g, ""));
+  const clean = plain.replace(",", ".");
   const value = Number(clean);
   return clean && Number.isFinite(value) && value >= min && value <= max ? value : undefined;
 }

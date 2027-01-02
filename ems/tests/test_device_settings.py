@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from ems import devices
 from ems.consumers.cycle import Cycle
+from ems.consumers.plug_model import Reading
 from ems.detectors import (
     DeviceUnreachableState,
     device_unreachable,
@@ -18,6 +19,7 @@ from ems.detectors import (
 from ems.freshness import FreshnessTracker
 from ems.house_devices import HOUSE, KEY, HouseDevices
 from ems.sources import submeter
+from ems.storage import push_devices
 from ems.storage.settings import SettingsStore
 from ems.web.routes.device_settings import build_router
 from ems.web.routes.devices import _personal
@@ -54,7 +56,8 @@ class Home:
         app = FastAPI()
         app.state.installation_live = True
         app.include_router(build_router(self.devices, plugs, None, lambda: NOW,
-                                        lambda _: self.may, self.layouts.append))
+                                        lambda _: self.may, self.layouts.append,
+                                        lambda _: self.may))
         self.client = TestClient(app)
 
     @staticmethod
@@ -172,6 +175,53 @@ def test_replace_keeps_name_place_and_choices(tmp_path, monkeypatch):
     monkeypatch.setattr(submeter, "read", lambda ip: (_ for _ in ()).throw(ValueError()))
     assert home.post("meter-m1", "replace", ip="192.168.1.32").json()["detail"] == (
         "meter_unavailable")
+
+
+def test_a_limit_for_the_charger_is_never_lifted_unnoticed(tmp_path):
+    car = {"id": "car", "kind": "charger", "parent": "m1", "source": "ev"}
+    house = layout(car)
+    house["nodes"][2]["limits"] = {"L1": 3680}
+    assert Home(tmp_path, record(active=house)).post("meter-m1", "remove").status_code == 409
+
+
+def test_a_meter_without_a_source_in_the_draft_can_go(tmp_path):
+    draft = layout()
+    draft["nodes"][2]["source"] = ""
+    home = Home(tmp_path, record(draft=draft))
+    assert home.post("meter-m1", "remove").status_code == 200
+    assert len(home.saved(HOUSE)["draft"]["nodes"]) == 2
+
+
+def test_a_meter_only_an_old_layout_knows_can_be_used_again(tmp_path, monkeypatch):
+    house = record()
+    house["meters"][SPARE] = {"ip": "192.168.1.31", "name": "Oud"}
+    home = Home(tmp_path, house)
+    monkeypatch.setattr(submeter, "read", lambda ip: (SPARE, "HWE-KWH1", {}))
+    assert home.post("meter-m1", "replace", ip="192.168.1.31").status_code == 200
+
+
+def test_an_old_outage_is_forgotten_after_a_new_choice(tmp_path):
+    home = Home(tmp_path)
+    assert home.post("battery", "alert", on=True).status_code == 200
+    assert home.devices.forgets("battery", NOW - timedelta(days=1))
+    assert not home.devices.forgets("battery", NOW + timedelta(days=1))
+    assert not home.devices.forgets("grid", NOW)
+
+
+def test_a_hub_that_repeats_an_old_value_does_not_hide_an_outage(tmp_path):
+    home = Home(tmp_path)
+    assert home.post("plug-a", "alert", on=True).status_code == 200
+    home.plugs.latest = {"a": (Reading(watts=85, kwh=None, at=NOW), NOW + timedelta(hours=1))}
+    assert home.devices.watched(None, None, home.plugs) == [("plug-a", "Was", NOW)]
+
+
+def test_two_appliances_in_one_night_are_one_push(tmp_path):
+    db = str(tmp_path / "p.sqlite")
+    for title in ("Was is klaar", "Droger is klaar"):
+        push_devices.defer(db, "t", "appliance_done", title, "Klaar om 23:10.")
+    held = push_devices.deferred(db)
+    assert [(h["title"], h["body"]) for h in held] == [
+        ("Droger is klaar", "Klaar om 23:10. Was is klaar.")]
 
 
 def run(kind, readings, step=1):

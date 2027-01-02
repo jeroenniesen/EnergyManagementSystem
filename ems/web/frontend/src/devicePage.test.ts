@@ -19,6 +19,10 @@ describe("the page of one device", () => {
     expect(typed("3,2", 0.5, 30)).toBe(3.2);
     expect(typed("40", 0.5, 30)).toBeUndefined();
     expect(typed("")).toBeUndefined();
+    expect(typed("5.400")).toBe(5400);
+    expect(typed("12.400,50")).toBe(12400.5);
+    expect(typed("10,8")).toBe(10.8);
+    expect(typed("0,125")).toBe(0.125);
     expect(typed("3 kWp")).toBeUndefined();
   });
   it("sends what it knew about the limits, and null for one nobody chose", () => {
