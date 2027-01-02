@@ -16,6 +16,7 @@ from typing import BinaryIO
 
 from ems import roles
 from ems.config import load_config
+from ems.remote.push import COUNTER_FILE
 from ems.remote.state import RemoteState
 from ems.runtime.supervisor_probe import check_copy
 from ems.runtime.trial_boot import full_boot
@@ -33,6 +34,7 @@ FAILURES = {
     35: "return_requires_manual_reconciliation",
 }
 DB = "ems.sqlite"
+PUSH_COUNTER = f"secrets/remote/{COUNTER_FILE}"
 FILES = (
     DB,
     "config.yaml",
@@ -43,20 +45,54 @@ FILES = (
     "secrets/remote/tls.key",
     "secrets/remote/tls_backup.key",
     "secrets/remote/state.json",
+    PUSH_COUNTER,
 )
 BLOCK = 1024**2
+
+
+class TransferInputError(ValueError):
+    """A fixed code that can be shown without disclosing any filenames or values."""
+
+
+def _verify_counter(path: Path) -> None:
+    # RelayPush writes decimal digits. The phone must still accept the next UInt64.
+    with path.open("rb") as stream:
+        raw = stream.read(21)
+    if not raw.isdigit() or len(raw) > 20 or int(raw) >= 2**64 - 1:
+        raise TransferInputError("source_invalid_push_counter")
+
+
+def _storage_entry(folder: Path, path: Path) -> str | None:
+    name = path.relative_to(folder).as_posix()
+    if path.is_symlink() or not (path.is_dir() or path.is_file()):
+        raise TransferInputError("source_unsafe_entry")
+    if path.is_dir() or path.name == ".DS_Store" or name in (DB + "-shm", DB + "-wal"):
+        return None
+    if name not in FILES:
+        raise TransferInputError("source_unexpected_file")
+    size = path.stat().st_size
+    if not size or (name != DB and size > BLOCK):
+        raise TransferInputError("source_invalid_file_size")
+    if name == PUSH_COUNTER:
+        _verify_counter(path)
+    return name
+
+
+def check_secrets(data: Path) -> None:
+    """Catch incompatible entries before taking a backup or provisioning Docker."""
+    secrets = data / "secrets"
+    if secrets.is_symlink() or (secrets.exists() and not secrets.is_dir()):
+        raise TransferInputError("source_unsafe_entry")
+    for path in secrets.rglob("*"):
+        _storage_entry(data, path)
 
 
 def manifest(folder: Path) -> dict:
     entries = {}
     for path in folder.rglob("*"):
-        name = path.relative_to(folder).as_posix()
-        if path.is_symlink() or not (path.is_dir() or path.is_file()):
-            raise ValueError("unexpected storage entry")
-        if path.is_dir() or name in (DB + "-shm", DB + "-wal", ".DS_Store"):
+        name = _storage_entry(folder, path)
+        if name is None:
             continue
-        if name not in FILES or (name != DB and path.stat().st_size > BLOCK):
-            raise ValueError("unsupported file")
         with path.open("rb") as src:
             entries[name] = [path.stat().st_size, hashlib.file_digest(src, "sha256").hexdigest()]
     return entries
@@ -76,7 +112,7 @@ def runtime_id() -> str:
         paths.extend(Path(folder) / n for n in names if n.endswith(".py"))
     for path in sorted(paths):
         if path.is_symlink() or not path.is_file():
-            raise ValueError("unexpected source")
+            raise TransferInputError("source_unsafe_code")
         digest.update(path.relative_to(root).as_posix().encode() + b"\0")
         with path.open("rb") as file:
             digest.update(hashlib.file_digest(file, "sha256").digest())
@@ -130,6 +166,8 @@ def receive_copy(stream: BinaryIO, target: Path, release: str) -> None:
             os.fsync(out.fileno())
         if digest.hexdigest() != expected:
             raise ValueError("content mismatch")
+        if name == PUSH_COUNTER:
+            _verify_counter(path)
     if stream.read(1):
         raise ValueError("trailing data")
 
@@ -268,7 +306,8 @@ def return_guard(data: Path, *, frozen: bool = False) -> bytes:
                 ]
                 digest.update(repr((table, values)).encode())
     for name in FILES:
-        if name.startswith("secrets/") and (data / name).exists():
+        # Sending a notification advances the counter but changes no access rights.
+        if name != PUSH_COUNTER and name.startswith("secrets/") and (data / name).exists():
             digest.update(name.encode())
             with (data / name).open("rb") as file:
                 digest.update(hashlib.file_digest(file, "sha256").digest())

@@ -21,6 +21,8 @@ from ems.runtime.maintenance import mini_is_watching
 from ems.runtime.mini_transfer import (
     DB,
     FAILURES,
+    TransferInputError,
+    check_secrets,
     confirmed_auto,
     manifest,
     return_guard,
@@ -277,6 +279,7 @@ def check_source(root: Path, agent: Path) -> None:
         root, agent.read_bytes(), agent.with_name(mac.LABEL + ".watchdog.plist").read_bytes()
     )
     data = root / "ems/data"
+    check_secrets(data)
     if (
         os.path.lexists(marker_path(root))
         or shutil.disk_usage(root).free < (data / DB).stat().st_size * 3 + 128 * 1024**2
@@ -369,7 +372,7 @@ def main():
             print("Container retired. Native installation still stopped.")
     except KeyboardInterrupt:
         parser.error("Interrupted. Check ownership and worker cleanup before restart.")
-    except (Blocked, mac.InvalidLaunchAgent) as exc:
+    except (Blocked, mac.InvalidLaunchAgent, native.SnapshotError, TransferInputError) as exc:
         parser.error(str(exc))
     except (
         OSError,

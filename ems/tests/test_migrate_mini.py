@@ -17,6 +17,7 @@ import pytest
 
 from ems import migrate_mini as mini
 from ems.remote.devices import DeviceStore
+from ems.remote.push import COUNTER_FILE, RelayPush
 from ems.remote.state import Enrolment, RemoteState
 from ems.runtime import mini_transfer as worker
 from ems.runtime.maintenance import mini_is_watching
@@ -256,6 +257,89 @@ def test_transfer_keeps_identity_and_preferences_but_no_control(site, tmp_path):
         assert dict(db.execute("SELECT key,value FROM settings"))["control.dry_run"] == "false"
 
 
+def test_live_rehearsal_compares_same_snapshot_during_writes(site, tmp_path, monkeypatch):
+    root, _ = site
+    source = root / "ems/data" / worker.DB
+    connect = sqlite3.connect
+
+    class WriterAfterBackup(sqlite3.Connection):
+        def backup(self, target, **kwargs):
+            super().backup(target, **kwargs)
+            with closing(connect(source)) as live, live:
+                live.execute("INSERT INTO settings VALUES ('new_setting', 'true')")
+
+    def connect_live(path, **kwargs):
+        if path == source.as_uri() + "?mode=ro":
+            kwargs["factory"] = WriterAfterBackup
+        return connect(path, **kwargs)
+
+    with closing(connect(source)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        monkeypatch.setattr(sqlite3, "connect", connect_live)
+        native.snapshot(root, tmp_path / "copy")
+        query = "SELECT count(*) FROM settings WHERE key='new_setting'"
+        assert db.execute(query).fetchone() == (1,)
+        with closing(connect(tmp_path / "copy" / worker.DB)) as copy:
+            assert copy.execute(query).fetchone() == (0,)
+
+
+def test_relay_push_state_round_trip(site, tmp_path):
+    root, _ = site
+    pause_native(root)
+    source = root / "ems/data"
+    target = tmp_path / "volume"
+    target.mkdir()
+
+    def next_push(folder):
+        # A fixed clock proves the second value comes from persisted relay state.
+        return RelayPush(RemoteState(folder), None, None, clock=lambda: 1234)._next_counter()
+
+    sent = next_push(source)
+    payload = archive(root, tmp_path / "copy")
+    worker.receive_copy(io.BytesIO(payload), target, "test")
+    worker.validate(target, STARTER)
+    worker.watch_only(target / worker.DB)
+    assert (RemoteState(target).dir / COUNTER_FILE).stat().st_mode & 0o777 == 0o600
+    assert next_push(target) == sent + 1
+    assert (RemoteState(source).dir / COUNTER_FILE).read_text() == str(sent)
+    assert worker.return_guard(source) == worker.return_guard(target, frozen=True)
+
+
+def test_finder_metadata_not_transferred(site, tmp_path):
+    root, _ = site
+    source = root / "ems/data"
+    for parent in (source / "secrets", RemoteState(source).dir):
+        (parent / ".DS_Store").write_bytes(b"private-metadata")
+    payload = archive(root, tmp_path / "copy")
+    assert b".DS_Store" not in payload and b"private-metadata" not in payload
+
+
+@pytest.mark.parametrize(
+    ("issue", "code"),
+    [
+        ("extra", "source_unexpected_file"),
+        ("link", "source_unsafe_entry"),
+        ("invalid", "source_invalid_push_counter"),
+        ("overflow", "source_invalid_push_counter"),
+        ("empty", "source_invalid_file_size"),
+    ],
+)
+def test_incompatible_source_stops_before_docker(installed_agents, issue, code):
+    root, agent, _ = installed_agents
+    data = root / "ems/data"
+    remote = RemoteState(data).dir
+    if issue == "extra":
+        (remote / "personal").write_bytes(b"private-data")
+    elif issue == "link":
+        (remote / ".DS_Store").symlink_to(data / worker.DB)
+    else:
+        counter = {"invalid": b"private-data", "overflow": b"18446744073709551616", "empty": b""}
+        (remote / COUNTER_FILE).write_bytes(counter[issue])
+    with pytest.raises(worker.TransferInputError) as error:
+        mini.check_source(root, agent)
+    assert str(error.value) == code
+
+
 def test_invalid_transfer_is_never_accepted(site, tmp_path):
     root, _ = site
     payload = archive(root, tmp_path / "copy")
@@ -361,6 +445,9 @@ def test_disposable_mini_container(site, monkeypatch):
 
     monkeypatch.setattr(mini.Installation, "spec", networkless)
     root, home = site
+    remote = RemoteState(root / "ems/data").dir
+    (remote / COUNTER_FILE).write_text("1234567890")
+    (remote / ".DS_Store").write_bytes(b"ignored")
     engine = Engine(mini.socket_path())
     image = os.environ["EMS_TEST_MINI_IMAGE"]
     release = mini.tomllib.loads((STARTER.parent / "pyproject.toml").read_text())["project"][

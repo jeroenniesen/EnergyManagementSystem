@@ -55,11 +55,15 @@ def original_id(root: Path) -> str:
     return result.hexdigest()
 
 
+class SnapshotError(ValueError):
+    """Fixed diagnostic codes only. No paths or database contents."""
+
+
 def digest(folder: Path) -> str:
     result = hashlib.sha256()
     for path in sorted(folder.rglob("*")):
         if path.is_symlink():
-            raise ValueError("unexpected symlink")
+            raise SnapshotError("snapshot_symlink")
         if path.is_file():
             result.update(path.relative_to(folder).as_posix().encode() + b"\0")
             with path.open("rb") as stream:
@@ -68,28 +72,32 @@ def digest(folder: Path) -> str:
 
 
 def snapshot(root: Path, destination: Path) -> None:
-    """Called under the owner lock at first managed boot. Include WAL through SQLite."""
+    """Include WAL through SQLite. During an offline rehearsal the source is still live."""
     source = root / "ems/data/ems.sqlite"
     if not source.is_file() or source.is_symlink() or Path(f"{source}.restore").exists():
-        raise ValueError("database absent or restore pending")
+        raise SnapshotError("snapshot_database_missing_or_restore_pending")
     destination.mkdir(mode=0o700)
     target = destination / source.name
     with (
         closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db,
         closing(sqlite3.connect(target)) as backup,
     ):
+        # Pin the source view for both counts and backup. A recorder commit while the
+        # copy is checked must not make a consistent backup look incomplete.
+        db.execute("BEGIN")
+        queries = ("SELECT count(*) FROM settings", "SELECT count(*) FROM raw_samples")
+        counts = [db.execute(sql).fetchone() for sql in queries]
         db.backup(backup)
+        db.rollback()  # Release the read transaction before checking the private copy.
         if backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-            raise ValueError("copy failed integrity check")
-        for table in ("settings", "raw_samples"):
-            sql = f"SELECT count(*) FROM {table}"
-            if db.execute(sql).fetchone() != backup.execute(sql).fetchone():
-                raise ValueError("copy count mismatch")
+            raise SnapshotError("snapshot_integrity")
+        if counts != [backup.execute(sql).fetchone() for sql in queries]:
+            raise SnapshotError("snapshot_count_mismatch")
     shutil.copyfile(root / "config.yaml", destination / "config.yaml")
     secrets = source.parent / "secrets"
     if secrets.exists():
         if secrets.is_symlink():
-            raise ValueError("unexpected secrets path")
+            raise SnapshotError("snapshot_secrets_path")
         shutil.copytree(secrets, destination / "secrets", symlinks=True)
     digest(destination)  # Reject links before inspecting any key material.
     for file in destination.rglob("*"):

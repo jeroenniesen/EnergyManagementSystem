@@ -54,6 +54,20 @@ De standaardwatchdog van v0.51.0 bevatte ongeldig XML-commentaar. Bij een upgrad
 
 Bij `invalid_service_plist` (EMS) of `invalid_watchdog_plist` (watchdog) kon EMS het betreffende bestand niet lezen als een geldige property list. Laat beide diensten draaien. Controleer lokaal de herkomst en eventuele eigen aanpassingen. Gebruik bij een standaardinstallatie de reguliere upgrade naar v0.51.1 of nieuwer en bouw een nieuw image van dezelfde commit. Herhaal `check` en `rehearse` voordat je een overdracht plant. Stop bij een aanhoudende fout. Deel geen plist-inhoud.
 
+### Als de controle van de bestanden of kopie stopt
+
+De nieuwe migratiecontrole neemt ook de teller voor relaymeldingen mee. Gewone `.DS_Store`-bestanden van Finder gaan niet mee. De controle blijft onbekende bestanden en symbolische koppelingen weigeren. De databasekopie en de tellingen gebruiken hetzelfde SQLite-leesmoment, ook als EMS intussen een nieuwe meting opslaat.
+
+| Melding | Wat te doen |
+| --- | --- |
+| `source_unexpected_file`, `source_invalid_file_size` | Controleer lokaal welke extra, lege of te grote bestanden er zijn. Verwijder niets om de controle te passeren. |
+| `source_invalid_push_counter` | Laat de teller staan. Onderzoek de lokale relayregistratie en de laatste geldige back-up. |
+| `source_unsafe_entry`, `source_unsafe_code`, `snapshot_symlink`, `snapshot_secrets_path` | Controleer lokaal op afwijkende bestandstypen, paden of koppelingen. |
+| `snapshot_database_missing_or_restore_pending` | Controleer de database en of er een herstel klaarstaat. |
+| `snapshot_integrity`, `snapshot_count_mismatch` | De databasekopie is niet goedgekeurd. Controleer de bestaande back-up en onderzoek de oorzaak voor een nieuwe poging. |
+
+Stop bij elke fout. Deel alleen de foutcategorie. Stuur geen bestanden, bestandsnamen of waarden door.
+
 Bij een fout geeft de proef alleen de fase terug. Bij `transfer_permission_denied` controleer je de leesrechten in het gebouwde image. Houd de private umask aan. Bij `transfer_source_mismatch` of `transfer_version_mismatch` vergelijk je de schone bouwmap en bronversie. Bij `transfer_insufficient_space` controleer je de vrije ruimte in Docker. Bij `transfer_integrity` controleer je de kopie. Bij `configuration_identity_or_keys` controleer je de standaardconfiguratie, beheerder en sleutelbestanden lokaal. Bij `observation_mode_setup` of `offline_startup_check` laat je de huidige dienst draaien en onderzoek je eerst de proefkopie. Stuur geen gevoelige bestanden mee.
 
 **Stop hier voor de beslissing over de echte omschakeling.** Meld alleen versies, controles, aantallen en foutcategorieën. Deel geen logregels, namen, sleutels, tokens of exports.

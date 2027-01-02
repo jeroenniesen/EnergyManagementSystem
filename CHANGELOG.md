@@ -5,6 +5,10 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Mac mini migration preserves the relay push counter and skips Finder metadata.
+  Rehearsals check a consistent database snapshot while recording continues.
+  Source errors identify the failed check without printing file names or values.
+
 ## [0.51.1] - 2027-01-02
 
 - Mac mini migration now reads the watchdog installed by v0.51.0. New installations
