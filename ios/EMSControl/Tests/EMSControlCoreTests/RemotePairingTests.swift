@@ -1239,7 +1239,7 @@ func relayPushTestIsASignedBodylessHomeOnlyPost() async throws {
             }
             return (200, Data(#"""
             {"installation_admin":true,"configured_limits":["control.grid_limit_w"],
-             "values":{"ev.circuit_a":0,"control.grid_fuse":"3x25","control.grid_limit_w":17250}}
+             "values":{"control.dry_run":true,"control.operational":false,"ev.circuit_a":0,"control.grid_fuse":"3x25","control.grid_limit_w":17250}}
             """#.utf8))
         }
         let session = RemoteAccessSession(
@@ -1266,6 +1266,18 @@ func relayPushTestIsASignedBodylessHomeOnlyPost() async throws {
             "ev.circuit_a": .null, "control.grid_fuse": .null, "control.grid_limit_w": .number(17250)
         ]))
         _ = try assertSigned(request, by: keys.signer, forDevice: saved)
+        draft.select(.watch, .bool(false))
+        await #expect(throws: APIClientError.invalidResponse) {
+            _ = try await client.saveInstallation(draft, page: .battery, winter: true)
+        }
+        await transport.setReply { _ in (200, Data(#"{"values":{"control.dry_run":false}}"#.utf8)) }
+        _ = try await client.saveInstallation(draft, page: .battery, winter: true, confirmedControl: true)
+        let control = try #require(await transport.requests.last)
+        let signedBody = try #require(control.httpBody)
+        let settings = try JSONDecoder().decode([String:JSONValue].self, from: signedBody)
+        #expect(settings["_confirm_control"] == .bool(true))
+        #expect(settings["control.dry_run"] == .bool(false))
+        _ = try assertSigned(control, by: keys.signer, forDevice: saved)
         await transport.setReply { _ in (200, Data(#"{"removed":true}"#.utf8)) }
         _ = try await client.unregisterPushDevice(token: "mock")
         let push = try #require(await transport.requests.last)

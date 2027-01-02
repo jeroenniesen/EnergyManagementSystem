@@ -4,8 +4,8 @@ Going live = lifting a Settings watch-only floor: ``control.dry_run`` True → F
 ``control.operational`` False → True. config.yaml is now only an optional *host lock* (see
 ``ems.config._yaml_host_lock``), so the server must refuse an unsafe lift on its own:
 
-* **who** — an admin signed in with a password (session). No access tokens, no plain users.
-  The remote listener is read-only already (``ems.remote.gate``). Legacy installs without an
+* **who** — an administrator session or a separately approved administrator phone
+  with a signed, explicit confirmation for this change. Legacy installs without an
   identity system have no roles to check (same convention as ``/api/audit``).
 * **readiness** — every check below passes, evaluated on what THIS process runs (boot wiring),
   not on saved-but-not-restarted Settings.
@@ -44,17 +44,23 @@ def is_go_live_lift(saved: dict, patch: dict) -> bool:
     return watch_off or control_on
 
 
-def actor_may_go_live(principal: object | None, *, admin_rank: int, rank: int | None) -> bool:
-    """Admin + interactive session. ``principal is None`` = no identity system (legacy) → allowed.
+def actor_may_go_live(principal: object | None, *, admin_rank: int, rank: int | None,
+                      confirmed_phone: bool = False) -> bool:
+    """Require an interactive admin or a confirmed administrator phone. Preserve legacy access.
 
     ``rank`` is the caller's effective rank (``ems.web.authz.effective_rank``); passed in so this
     module needs no web imports.
     """
     if principal is None:
         return True
-    if getattr(principal, "kind", None) != "session":
+    if rank is None or rank < admin_rank:
         return False
-    return rank is not None and rank >= admin_rank
+    if getattr(principal, "kind", None) == "session":
+        return True
+    return (confirmed_phone is True and getattr(principal, "kind", None) == "device"
+            and getattr(principal, "phone_management", False) is True
+            and getattr(principal, "role", None) == "admin"
+            and bool(getattr(principal, "device_id", None)))
 
 
 @dataclass(frozen=True)

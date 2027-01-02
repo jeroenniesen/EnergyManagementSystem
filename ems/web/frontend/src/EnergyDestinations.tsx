@@ -8,7 +8,7 @@ import { apiFetch } from "./auth";
 import {
   biggest, COLUMN, destinationsModel, layout,
   type Destination, type DestinationPeriod, type DestinationsModel, type Flows, type PlugReport,
-} from "./energyDestinations";
+} from "./energyDestinationsModel";
 import { eur } from "./format";
 import { locale, localized } from "./i18n";
 import { Icon } from "./icons";

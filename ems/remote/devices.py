@@ -134,6 +134,10 @@ PHONE_BODY_ROUTES = PHONE_WRITES - {
     ("DELETE", "/api/car/next-trip"), ("POST", "/api/setup/discover"),
 }
 PHONE_BODY_LIMIT = 65536
+LARGE_PHONE_PATHS = frozenset({
+    "/api/settings", "/api/settings/house", "/api/settings/house/peblar",
+    "/api/settings/tibber-vehicle", "/api/settings/plugs", "/api/chat", "/api/notifications/read",
+})
 # Corresponds to InstallationField, InstallationChoice, vacation and CarStore.
 # Neither credentials nor general server settings can be written through this route.
 PHONE_SETTINGS = frozenset({
@@ -293,6 +297,16 @@ class DeviceStore:
             for name, kind in (*_PUSH_COLUMNS, ("control", "INTEGER"), ("management", "INTEGER")):
                 if name not in have:
                     await db.execute(f"ALTER TABLE remote_devices ADD COLUMN {name} {kind}")
+            # Re-enabling or promoting the owner cannot restore an old grant. This
+            # runs in the account update transaction, including during a downgrade.
+            await db.execute("""
+                CREATE TRIGGER IF NOT EXISTS revoke_phone_management
+                AFTER UPDATE OF role, disabled ON users
+                WHEN NEW.role <> 'admin' OR NEW.disabled = 1
+                BEGIN
+                    UPDATE remote_devices SET management = 0 WHERE user_id = NEW.id;
+                END
+            """)
             self._ready = True
         return db
 

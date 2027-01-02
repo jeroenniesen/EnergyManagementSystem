@@ -64,6 +64,8 @@ const T = localized({
     hint: "Thuis en onderweg instellingen wijzigen, apparaten koppelen, de batterij bedienen en stekkers schakelen.",
     confirm: (phone: string) => `Volledig beheer toestaan op ${phone}?`,
     retained: "Als je volledig beheer uitschakelt, blijft de aparte toestemming voor batterijbediening aan.",
+    linked: "Gekoppeld op",
+    arm: "Deze telefoon mag ook na bevestiging de actieve aansturing van de thuisaccu inschakelen.",
     allow: "Beheer toestaan",
     cancel: "Annuleren",
     control: "Mag de batterij op afstand bedienen",
@@ -103,6 +105,8 @@ const T = localized({
     hint: "Change settings, connect devices, control the battery and switch plugs at home and away.",
     confirm: (phone: string) => `Allow full management on ${phone}?`,
     retained: "Turning off full management keeps the separate battery control permission enabled.",
+    linked: "Paired on",
+    arm: "This phone can also enable active home battery control after confirmation.",
     allow: "Allow management",
     cancel: "Cancel",
     control: "May control the battery away from home",
@@ -237,6 +241,8 @@ export function RemotePhonesView(m: RemotePhonesModel) {
                     {confirm === p.id && !p.management && (
                       <div role="group" aria-label={T.confirm(p.name)}>
                         <p role="status">{T.confirm(p.name)} · {p.username}</p>
+                        <p>{T.linked} {fmtDate(p.created_at)} · {p.id.slice(-6)}</p>
+                        <p>{T.arm}</p>
                         <button type="button" disabled={m.busy} onClick={() => {
                           setConfirm(null);
                           m.onManagement?.(p.id, true);

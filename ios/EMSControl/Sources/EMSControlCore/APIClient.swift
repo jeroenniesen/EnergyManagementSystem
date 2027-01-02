@@ -63,9 +63,11 @@ public struct APIClient: Sendable {
     func refreshingPhoneAccess() async -> APIClient {
         guard usesDeviceAuthentication else { return self }
         var result = self
-        let status = try? await fetchAuthStatus()
-        result.phoneManagement = status?.authenticated == true && status?.user?.role == "admin"
-            && status?.phoneManagement == true
+        // A temporary network error is not a permission change. The server still
+        // checks every operation, and a successful response supersedes this hint.
+        guard let status = try? await fetchAuthStatus() else { return self }
+        result.phoneManagement = status.authenticated && status.user?.role == "admin"
+            && status.phoneManagement == true
         return result
     }
 
@@ -689,7 +691,11 @@ public struct APIClient: Sendable {
               let changes = settings.changes(for: page, winter: winter), !changes.isEmpty else {
             throw APIClientError.invalidResponse
         }
-        let data = try await sendSettings(changes, baseline: settings.limitBaseline(for: page))
+        var payload = changes
+        if phoneManagement && page == .battery && settings.controlChanged && confirmedControl {
+            payload["_confirm_control"] = .bool(true)
+        }
+        let data = try await sendSettings(payload, baseline: settings.limitBaseline(for: page))
         let values = try JSONDecoder().decode(SettingsEnvelope.self, from: data).values
         guard changes.allSatisfy({ values[$0.key] == $0.value }) else { throw APIClientError.invalidResponse }
         // A fuse preset also changes the server's watt limit.

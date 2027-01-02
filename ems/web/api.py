@@ -171,6 +171,7 @@ from ems.readiness import Readiness, compute_readiness, home_state
 from ems.remote.devices import (
     DEVICE_BODY_PATHS,
     DEVICE_KIND,
+    LARGE_PHONE_PATHS,
     MAX_SIGNED_BODY,
     OPTIONS_PATH,
     PHONE_BODY_LIMIT,
@@ -2540,7 +2541,8 @@ def create_app(
             size += len(chunk)
             if size > limit:
                 return None
-            chunks.append(chunk)
+            if chunk:
+                chunks.append(chunk)
             if not message.get("more_body", False):
                 return b"".join(chunks)
 
@@ -2586,7 +2588,7 @@ def create_app(
                         and ((verb, path) in PHONE_BODY_ROUTES
                              or (verb, path) in REMOTE_CONTROL_ROUTES
                              or (path in DEVICE_BODY_PATHS and verb == "POST"))):
-                    large = phone_write and path not in DEVICE_BODY_PATHS
+                    large = phone_write and path in LARGE_PHONE_PATHS
                     limit = PHONE_BODY_LIMIT if large else MAX_SIGNED_BODY
                     body = await _read_capped_body(receive, limit)
                     if body is None:
@@ -2652,6 +2654,15 @@ def create_app(
                             await _forbidden_error()(scope, receive, send)
                             return
                         if management:
+                            # One per-device budget across LAN and relay, checked after signing.
+                            gate = app.state.remote_app
+                            key = principal.device_id
+                            if phone_write and (not gate.management_rate.allow(key) or (
+                                    path == "/api/setup/discover"
+                                    and not gate.discovery_rate.allow(key))):
+                                await JSONResponse({"detail": "slow down"}, status_code=429)(
+                                    scope, receive, send)
+                                return
                             scope["ems_phone_management"] = True
                             principal = replace(principal, token_tier="admin")
                         rank = effective_rank(principal.role, principal.kind,
@@ -7319,13 +7330,14 @@ def create_app(
             )
             # A separately approved admin phone gets the same readiness checks
             # and explicit control confirmation as an interactive administrator.
-            if not (request.scope.get("ems_phone_management") or go_live.actor_may_go_live(
+            if not go_live.actor_may_go_live(
                 principal, admin_rank=int(Tier.ADMIN), rank=rank,
-            )):
+                confirmed_phone=request.scope.get("ems_control_confirmed", False),
+            ):
                 return JSONResponse(
                     {"detail": "go_live_admin_only",
-                     "message": "Only an admin signed in with a password can turn on battery "
-                                "control."},
+                     "message": "An administrator session or a confirmed admin phone is required "
+                                "to enable battery control."},
                     status_code=403,
                 )
             readiness = await asyncio.to_thread(_go_live_readiness, _now_utc())
@@ -7527,6 +7539,11 @@ def create_app(
         if request.scope.get("ems_phone_management"):
             if not isinstance(body, dict) or not body or "X-EMS-Expected-Limits" in request.headers:
                 return JSONResponse({"detail": "signed_settings_required"}, status_code=422)
+            confirmed = body.pop("_confirm_control", None)
+            if {go_live.WATCH_ONLY_KEY, go_live.OPERATIONAL_KEY} & body.keys():
+                if confirmed is not True:
+                    return JSONResponse({"detail": "confirm_battery_control"}, status_code=409)
+                request.scope["ems_control_confirmed"] = True
             baseline = body.pop("_expected_limits", None)
             group = next((keys for keys in PHONE_LIMITS if keys & body.keys()), None)
             if group:
@@ -7550,8 +7567,8 @@ def create_app(
                 # Same answer the go-live gate gives, so the Settings page explains it.
                 return JSONResponse(
                     {"detail": "go_live_admin_only",
-                     "message": "Only an admin signed in with a password can turn on battery "
-                                "control."},
+                     "message": "An administrator session or a confirmed admin phone is required "
+                                "to enable battery control."},
                     status_code=403,
                 )
             if admin_keys:

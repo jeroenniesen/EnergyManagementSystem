@@ -815,6 +815,41 @@ def test_phone_management_rechecks_signature_and_owner_on_every_request(web, tmp
     assert remote.post("/api/override", auth=auth, json={"intent": None}).status_code == 403
 
 
+    with sqlite3.connect(tmp_path / "ems.sqlite") as db:
+        db.execute("UPDATE users SET role='admin' WHERE username='admin'")
+    assert not remote.get("/api/auth", auth=auth).json()["phone_management"]
+    assert web.lan.post(path, headers=web.session, json=approval).is_success
+    with sqlite3.connect(tmp_path / "ems.sqlite") as db:
+        db.execute("UPDATE users SET disabled=1 WHERE username='admin'")
+    assert remote.get("/api/settings", auth=auth).status_code == 401
+    with sqlite3.connect(tmp_path / "ems.sqlite") as db:
+        db.execute("UPDATE users SET disabled=0 WHERE username='admin'")
+    assert not remote.get("/api/auth", auth=auth).json()["phone_management"]
+
+
+def test_confirmed_phone_still_needs_battery_readiness(web, monkeypatch):
+    from ems.control import go_live
+
+    phone, auth = claim(web)
+    web.app.state.remote_enabled = True
+    remote = TestClient(web.app.state.remote_app)
+    path = f"/api/remote/devices/{phone['device_id']}/management"
+    approval = {"enabled": True, "confirm": phone["device_id"]}
+    assert web.lan.post(path, headers=web.session, json=approval).is_success
+    change = {"control.dry_run": False}
+    for client in (web.lan, remote):
+        for extra in ({}, {"_confirm_control": False}, {"_confirm_control": 1}):
+            response = client.post("/api/settings", auth=auth, json=change | extra)
+            assert response.status_code == 409
+            assert response.json()["detail"] == "confirm_battery_control"
+        confirmed = dict(change, _confirm_control=True)
+        response = client.post("/api/settings", auth=auth, json=confirmed)
+        assert response.status_code == 409
+        assert response.json()["detail"] == "go_live_not_ready"
+    monkeypatch.setattr(go_live, "evaluate", lambda inp: go_live.GoLiveReadiness(ready=True))
+    assert remote.post("/api/settings", auth=auth, json=confirmed).is_success
+
+
 def test_managed_phones_still_need_plug_permission_and_off_confirmation(web, monkeypatch):
     from unittest.mock import AsyncMock
 

@@ -31,6 +31,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from .devices import (
+    LARGE_PHONE_PATHS,
     MAX_SIGNED_BODY,
     OPTIONS_PATH,
     PHONE_BODY_LIMIT,
@@ -41,6 +42,7 @@ from .devices import (
     REMINDER_PATH,
     REMOTE_CONTROL_BODY_PATHS,
     REMOTE_CONTROL_ROUTES,
+    SIGNATURE_HEADER,
     can_manage_phone,
 )
 from .devices import DeviceAuthError as DeviceRefused
@@ -184,7 +186,8 @@ async def _read_body(receive, limit: int) -> bytes | None:
         size += len(chunk)
         if size > limit:
             return None
-        chunks.append(chunk)
+        if chunk:
+            chunks.append(chunk)
         if not message.get("more_body", False):
             return b"".join(chunks)
 
@@ -221,6 +224,7 @@ class RemoteGate:
         self.failures = _FailureLimiter(clock)
         self.rate = _TokenRate(clock)
         self.management_rate = _TokenRate(clock, window=60.0, limit=30)
+        self.discovery_rate = _TokenRate(clock, window=60.0, limit=5)
         self.reminder_rate = _TokenRate(clock, window=60.0, limit=6)
         self.control_rate = _TokenRate(clock, window=CONTROL_WINDOW_S, limit=CONTROL_LIMIT)
         self.control_day = _TokenRate(clock, window=86400.0, limit=CONTROL_DAY_LIMIT)
@@ -264,7 +268,11 @@ class RemoteGate:
         body: bytes | None = None
         if (method, path) in PHONE_BODY_ROUTES or reminder or (
                 is_control and path in REMOTE_CONTROL_BODY_PATHS):
-            large = mutation and not path.startswith("/api/remote/devices/self/push")
+            large = mutation and path in LARGE_PHONE_PATHS
+            if large and not any(k.lower() == SIGNATURE_HEADER.encode() and v
+                                 for k, v in scope.get("headers", [])):
+                await _json(send, 404, {"detail": "not found"})
+                return
             body = await _read_body(receive, PHONE_BODY_LIMIT if large else MAX_SIGNED_BODY)
             if body is None:
                 await _json(send, 413, {"detail": "request body too large"})
@@ -294,9 +302,6 @@ class RemoteGate:
             return
         if not existing and not can_manage_phone(principal):
             await _json(send, 404, {"detail": "not found"})
-            return
-        if mutation and not self.management_rate.allow(rate_key):
-            await _json(send, 429, {"detail": "slow down"})
             return
         if reminder and not self.reminder_rate.allow(rate_key):
             await _json(send, 429, {"detail": "slow down"})
