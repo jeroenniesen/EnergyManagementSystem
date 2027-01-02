@@ -5,6 +5,11 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- Plugs from Home Assistant also appear, and stay online, while the appliance is
+  off. Before, EMS hid a plug once its value had not changed for 2.5 minutes.
+- When you add a plug from Home Assistant, plugs come first with their room and
+  model. Meters, batteries and price sensors are folded away below.
+
 ## [0.50.0] - 2027-01-02
 
 - Administrators can enable **Full management in the app** per paired iPhone or Duo

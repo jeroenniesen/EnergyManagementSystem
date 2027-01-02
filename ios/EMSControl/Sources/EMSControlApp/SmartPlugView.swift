@@ -427,8 +427,8 @@ private struct PlugWizard: View {
                                 "Is the plug powered and on your Wi-Fi in the Shelly app? EMS has to be on the same network.")
         case "matter": goalText("Deel de stekker eerst met de Matter Server op de EMS-computer.",
                                 "First share the plug with the Matter Server on the EMS computer.")
-        case "ha": goalText("Home Assistant heeft een sensor in watt of kWh nodig die de laatste tien minuten is bijgewerkt.",
-                            "Home Assistant needs a sensor in watts or kWh that was updated in the last ten minutes.")
+        case "ha": goalText("Home Assistant heeft voor de stekker een waarde in watt of kWh nodig.",
+                            "Home Assistant needs a value in watts or kWh for the plug.")
         default: goalText("Zet in de HomeWizard-app de lokale API van de Energy Socket aan. EMS moet op hetzelfde netwerk zitten.",
                           "Turn on the local API of the Energy Socket in the HomeWizard app. EMS has to be on the same network.")
         }

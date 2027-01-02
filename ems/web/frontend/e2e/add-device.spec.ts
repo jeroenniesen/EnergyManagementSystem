@@ -288,3 +288,29 @@ test("a meter for the layout waits for the restart of a new solar meter", async 
   await expect(screen(page)).toContainText("Start EMS eerst opnieuw");
   await expect(button(page, "Toevoegen")).toBeDisabled();
 });
+
+test("Home Assistant shows plugs first and folds away other meters", async ({ page }) => {
+  const o = (id: string, name: string, more: object) => ({ id, name, used: false, usable: true, kwh: 1, watts: null, ...more });
+  const { sent } = await home(page, { devices: [], plug: (body) => body.action === "discover" ? { options: [
+    o("a", "Smart Plug Overloop 2e", { watts: 0, detail: "Overloop 2e · Aqara Smart Plug EU", other: false }),
+    o("b", "Smart Plug Wasmachine", { watts: 412, detail: "Bijkeuken · Aqara Smart Plug EU", other: false }),
+    o("c", "Accu Power", { watts: 800, detail: "Indevolt", other: true }),
+    o("d", "Tibber verbruik", { detail: "Tibber Pulse", other: true }),
+  ] } : body.action === "check" ? { watts: 0, kwh: 0.924 } : { id: "new" } });
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto("/#manage/settings/add-device");
+  await button(page, /staat er niet bij/).click();
+  await button(page, /Slimme stekker/).click();
+  await button(page, /Via Home Assistant/).click();
+  await expect(button(page, /Overloop 2e/)).toContainText("Aqara Smart Plug EU");
+  await expect(button(page, /Accu Power/)).toBeHidden();
+  expect((await new AxeBuilder({ page }).include('[data-testid="add-device"]').withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+  if (process.env.EMS_SHOTS) await page.screenshot({ path: `${process.env.EMS_SHOTS}/ha-list.png`, fullPage: true });
+  await screen(page).getByText("Andere metingen uit Home Assistant (2)").click();
+  await expect(button(page, /Accu Power/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.EMS_SHOTS) await page.screenshot({ path: `${process.env.EMS_SHOTS}/ha-open.png`, fullPage: true });
+  await button(page, /Overloop 2e/).click();
+  await expect(screen(page)).toContainText("Meet nu: 0 W");
+  expect(sent.at(-1)!.body).toMatchObject({ action: "check", platform: "ha", id: "a" });
+});
