@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { HaWizard } from "./HaWizard";
 import type { Snapshot } from "./HouseSettings";
-import { PlugIcon } from "./SmartPlugs";
+import { PlugIcon, PlugList, lastReading } from "./SmartPlugs";
 import {
   backFromAddDevice, candidates, privateAddress, roleSettings, selectable, splitAddresses, waitsForRestart,
   type Candidate, type DeviceType,
@@ -19,6 +19,7 @@ type Values = Record<string, string | number | boolean>;
 type PlugOption = {
   id: string; name: string; ip?: string; used: boolean; usable: boolean;
   watts: number | null; kwh: number | null;
+  detail?: string; other?: boolean; old?: boolean;
 };
 type Platform = "homewizard" | "shelly" | "matter" | "ha";
 type PlugData = {
@@ -32,7 +33,7 @@ type Reading =
   | { type: "p1"; watts: number }
   | { type: "kwh"; watts: number; source: string }
   | { type: "battery"; towers: Tower[]; total: number | null }
-  | { type: "plug"; watts: number | null; kwh: number | null }
+  | { type: "plug"; watts: number | null; kwh: number | null; since?: string }
   | { type: "charger"; watts: number; proof: string; ev: boolean };
 type Step = "find" | "missing" | "choose" | "access" | "check" | "fit" | "done" | "restart";
 type Me = { restart_pending?: boolean; restart_available?: { available: boolean } };
@@ -300,7 +301,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
   }
   async function checkPlug(id: string, p = platform, password = ""): Promise<boolean> {
     setPlug(id);
-    const r = await plugs<{ confirm?: boolean; password?: boolean; options?: PlugOption[]; watts?: number | null; kwh?: number | null }>(
+    const r = await plugs<{ confirm?: boolean; password?: boolean; options?: PlugOption[]; watts?: number | null; kwh?: number | null; since?: string }>(
       { action: "check", platform: p, id, ...(password ? { password } : {}) });
     if (!alive.current) return true;
     if (r.options) {
@@ -314,7 +315,7 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
       return false;
     } else {
       type_("");
-      read({ type: "plug", watts: r.watts ?? null, kwh: r.kwh ?? null });
+      read({ type: "plug", watts: r.watts ?? null, kwh: r.kwh ?? null, since: r.since });
       go("check");
     }
     return true;
@@ -327,10 +328,10 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
       await pause(2500);
       if (mine !== attempt.current) return;
       try {
-        const r = await plugs<{ confirm?: boolean; watts?: number | null; kwh?: number | null }>({ action: "check", platform: p, id });
+        const r = await plugs<{ confirm?: boolean; watts?: number | null; kwh?: number | null; since?: string }>({ action: "check", platform: p, id });
         if (mine !== attempt.current) return;
         if (r.confirm) continue;
-        read({ type: "plug", watts: r.watts ?? null, kwh: r.kwh ?? null });
+        read({ type: "plug", watts: r.watts ?? null, kwh: r.kwh ?? null, since: r.since });
         go("check");
         return;
       } catch (e) {
@@ -600,21 +601,23 @@ export function AddDevice({ unsaved = false }: { unsaved?: boolean }) {
               <>
                 <p role="status">{tr("Geen stekker gevonden.", "No plug found.")}</p>
                 <ul className="add-tips">{(platform === "ha"
-                  ? [tr("Home Assistant is gekoppeld en heeft een actuele sensor in watt of kWh.", "Home Assistant is linked and has a current sensor in watts or kWh.")]
+                  ? [tr("Home Assistant is gekoppeld en de stekker heeft daar een waarde in watt of kWh.", "Home Assistant is linked and shows a value in watts or kWh for the plug.")]
                   : platform === "matter" ? [tr("De stekker is gedeeld met de Matter Server op de EMS-computer.", "The plug is shared with the Matter Server on the EMS computer.")]
                   : platform === "homewizard" ? [tips("plug")[0], tr("In de HomeWizard-app staat 'Lokale API' aan voor deze stekker.", "In the HomeWizard app, 'Local API' is on for this plug."), tips("plug")[1]]
                   : tips("plug")).map((t) => <li key={t}>{t}</li>)}</ul>
                 {primary(tr("Opnieuw zoeken", "Search again"), () => void findPlug(platform, chosen?.ips[0]))}
               </>
             )}
-            {options.map((o) => (
+            <PlugList options={options} row={(o) => (
               <button type="button" className="sp-line" key={o.id} disabled={o.used || !o.usable}
                 onClick={() => void run(async () => { await checkPlug(o.id, platform); }, "plug")}>
-                <PlugIcon />
-                <span><b>{o.name}</b>{!o.usable && <small>{tr("Geen energiemeting", "No energy readings")}</small>}</span>
-                {o.used ? <small>{tr("Al toegevoegd", "Already added")}</small> : <Icon name="next" />}
+                {o.other ? <Icon name="insights" /> : <PlugIcon />}
+                <span><b>{o.name}</b><small>{o.usable ? o.detail : tr("Geen energiemeting", "No energy readings")}</small></span>
+                {o.used ? <small>{tr("Al toegevoegd", "Already added")}</small>
+                  : platform === "ha" && o.watts != null && !o.old ? <small>{watts(o.watts)}</small> : null}
+                {!o.used && <Icon name="next" />}
               </button>
-            ))}
+            )} />
           </>
         )}
 
@@ -813,6 +816,8 @@ function Proof({ reading }: { reading: Reading }) {
     return <b>{reading.watts < 0 ? tr("Je levert nu terug: ", "You export now: ") : tr("Je huis gebruikt nu van het net: ", "Your home now takes from the grid: ")}{watts(Math.abs(reading.watts))}</b>;
   if (reading.type === "plug" && reading.watts == null)
     return <b>{tr("Meterstand: ", "Meter reading: ")}{reading.kwh?.toLocaleString(locale(), { maximumFractionDigits: 2 }) ?? "—"} kWh</b>;
+  if (reading.type === "plug" && reading.since)
+    return <b>{lastReading(reading.since)}: {watts(reading.watts)}</b>;
   return <b>{tr("Meet nu: ", "Measures now: ")}{watts(reading.watts)}</b>;
 }
 

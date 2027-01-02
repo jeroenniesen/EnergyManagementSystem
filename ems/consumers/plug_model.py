@@ -68,18 +68,29 @@ class Reading:
     at: datetime | None = field(default=None, compare=False)
 
     counter_at: datetime | None = field(default=None, compare=False)
+    # A hub only repeats a value when it changes. These say until when the value surely
+    # held. `at` keeps the device's own time, because the device roles accept recent values only.
+    power_holds: datetime | None = field(default=None, compare=False)
+    counter_holds: datetime | None = field(default=None, compare=False)
 
     @property
     def hardware(self) -> str:
         return self.details.hardware if self.details else ""
 
     def measured_at(self, received: float) -> float:
-        return min(received, self.at.timestamp()) if self.at else received
+        known = [t.timestamp() for t in (self.at, self.power_holds) if t]
+        return min(received, max(known)) if known else received
 
     def counted_at(self, received: float) -> float:
-        if self.counter_at:
-            return min(received, self.counter_at.timestamp())
+        known = [t.timestamp() for t in (self.counter_at, self.counter_holds) if t]
+        if known:
+            return min(received, max(known))
         return self.measured_at(received)
+
+    def old_since(self, received: float) -> datetime | None:
+        """When power that is not zero was measured, if that is too long ago to call it now."""
+        old = self.watts and self.at and received - self.at.timestamp() > 150
+        return self.at if old else None
 
     @property
     def usable(self) -> bool:
@@ -172,6 +183,8 @@ class Found(NamedTuple):
     label: str
     reading: Reading
     locked: bool = False  # measurements appear once access is granted
+    detail: str = ""  # room and model, to recognise it in a long list
+    other: bool = False  # probably not a plug, such as a meter, battery or price sensor
 
 
 Secrets = Mapping[str, str | None]  # source -> stored secret

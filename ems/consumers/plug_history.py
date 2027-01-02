@@ -220,7 +220,7 @@ class PlugStore:
                 "UPDATE smart_plugs SET platform=?,source=?,credential=?,ts=?,watts=?,kwh=?,"
                 "counter_ts=? WHERE id=?",
                 (platform, source, encrypted, reading.measured_at(ts), reading.watts, reading.kwh,
-                 reading.counted_at(ts) if reading.kwh is not None else None, uid),
+                 ts if reading.kwh is not None else None, uid),  # count from the link on
             )
             # Another device: the permission to switch was given for the old one.
             db.execute("INSERT OR IGNORE INTO plug_details(id) VALUES(?)", (uid,))
@@ -263,7 +263,7 @@ class PlugStore:
                     reading.measured_at(ts),
                     reading.watts,
                     reading.kwh,
-                    reading.counted_at(ts) if reading.kwh is not None else None,
+                    ts if reading.kwh is not None else None,  # count from the link on
                 ),
             )
             db.execute("INSERT INTO plug_details(id,purpose,switching,hardware) VALUES(?,?,?,?)",

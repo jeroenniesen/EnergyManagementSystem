@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openAddDevice } from "./addDeviceFlow";
 import { apiFetch } from "./auth";
 import { locale, tr } from "./i18n";
@@ -18,6 +18,9 @@ type Source = {
   used: boolean;
   usable: boolean;
   linked?: string;
+  detail?: string;
+  other?: boolean;
+  old?: boolean;
 };
 type Draft = {
   id: string;
@@ -56,6 +59,7 @@ type ResponseBody = {
   password?: boolean;
   watts?: number | null;
   kwh?: number | null;
+  since?: string;
   id?: string;
   restart_required?: boolean;
 };
@@ -81,6 +85,31 @@ const palette = [
   "#9976cc",
   "#d56e86",
 ];
+/** An older value is never shown as the power right now. */
+export function lastReading(since: string) {
+  const at = new Date(since).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `${tr("Laatste meting", "Last reading")} (${at})`;
+}
+/** Plugs first. Meters, batteries and price sensors from Home Assistant stay folded away. */
+export function PlugList<T extends { other?: boolean }>({ options, row }: { options: T[]; row: (option: T) => ReactNode }) {
+  const plugs = options.filter((o) => !o.other);
+  const rest = options.filter((o) => o.other);
+  return (
+    <>
+      {plugs.map(row)}
+      {rest.length > 0 && (
+        <details>
+          <summary>{tr("Andere metingen uit Home Assistant", "Other readings from Home Assistant")} ({rest.length})</summary>
+          <p>{tr("Zoals zon, net en accu. Kies hier alleen een sensor die één apparaat meet.", "Such as solar, grid and battery. Only choose a sensor that measures one appliance.")}</p>
+          {rest.map(row)}
+        </details>
+      )}
+      {!plugs.length && rest.length > 0 && (
+        <p role="status">{tr("EMS herkent geen stekkers. Kijk bij de andere metingen.", "EMS does not recognise any plugs. Look under the other readings.")}</p>
+      )}
+    </>
+  );
+}
 export function PlugIcon() {
   return (
     <svg
@@ -475,8 +504,8 @@ function nothing(platform: Platform): string {
                    "Turn on the local API of the Energy Socket in the HomeWizard app. EMS has to be on the same network."),
     matter: tr("Deel de stekker eerst met de Matter Server op de EMS-computer.",
                "First share the plug with the Matter Server on the EMS computer."),
-    ha: tr("Home Assistant heeft een sensor in watt of kWh nodig die de laatste tien minuten is bijgewerkt.",
-           "Home Assistant needs a sensor in watts or kWh that was updated in the last ten minutes."),
+    ha: tr("Home Assistant heeft voor de stekker een waarde in watt of kWh nodig.",
+           "Home Assistant needs a value in watts or kWh for the plug."),
   }[platform];
 }
 
@@ -665,7 +694,7 @@ function Wizard({
               <small>{nothing(platform)}</small>
             </>
           )}
-          {options.map((o) => (
+          <PlugList options={options} row={(o) => (
             <button
               type="button"
               className="sp-line"
@@ -684,6 +713,8 @@ function Wizard({
                     ? tr("Al gekoppeld", "Already linked")
                     : !o.usable
                       ? tr("Geen energiemeting", "No energy readings")
+                      : o.old
+                        ? tr("Geen recente meting", "No recent reading")
                       : o.watts != null
                         ? display(o.watts, "W")
                         : o.kwh != null
@@ -695,7 +726,7 @@ function Wizard({
               </span>
               <Icon name="next" />
             </button>
-          ))}
+          )} />
           <button type="button" onClick={() => void send("discover")}>
             {tr("Opnieuw zoeken", "Search again")}
           </button>
@@ -744,7 +775,8 @@ function Wizard({
             </>
           ) : (
             <>
-              <p>{tr("De verbinding werkt. De stekker meet nu:", "The connection works. The plug now reads:")}</p>
+              <p>{reading.since ? `${tr("De verbinding werkt.", "The connection works.")} ${lastReading(reading.since)}:`
+                : tr("De verbinding werkt. De stekker meet nu:", "The connection works. The plug now reads:")}</p>
               <dl className="sp-rows">
                 <div><dt>{tr("Vermogen", "Power")}</dt><dd>{display(reading.watts, "W")}</dd></div>
                 <div>

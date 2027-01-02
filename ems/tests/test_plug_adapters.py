@@ -495,14 +495,65 @@ def test_home_assistant_template_renders():
     env = jinja2.Environment()
     env.filters["to_json"] = json.dumps
     env.globals.update(
-        device_id=lambda s: "d1" if s == "sensor.a" else None,
+        device_id=lambda s: "d1" if s == "sensor.a" else None, area_name=lambda s: "Hall",
         device_entities=lambda d: ["sensor.a", "switch.a"],
         device_attr=lambda d, k: {("mac", "aa")} if k == "connections" else None)
     out = json.loads(env.from_string(
         sockets._HA_TEMPLATE % json.dumps(["sensor.a", "sensor.b"])).render())
     assert out == {"sensor.a": {
         "entities": ["sensor.a", "switch.a"], "model": "None", "maker": "None",
-        "firmware": "None", "connections": [["mac", "aa"]]}}
+        "firmware": "None", "area": "Hall",
+        "connections": [["mac", "aa"]]}}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("admin", [True, False])
+async def test_home_assistant_lists_plugs_before_other_meters(admin):
+    """A home also has price, battery and grid sensors in watts and kWh."""
+    old = (datetime.now(UTC) - timedelta(hours=3)).isoformat()
+
+    def sensor(name, value, unit, label):
+        return {"entity_id": name, "state": value, "last_updated": old, "attributes": {
+            "unit_of_measurement": unit, "friendly_name": label, "state_class": "total_increasing"}}
+
+    stem = "smart_plug_overloop_2e"
+    device = {"area": "Overloop 2e",
+              "maker": "Aqara", "model": "Smart Plug EU", "connections": [],
+              "entities": [f"sensor.{stem}_power", f"sensor.{stem}_energy",
+                           f"sensor.{stem}_energy_month", f"switch.{stem}"]}
+    rows = [
+        sensor("sensor.accu_power", "800", "W", "Accu Power"),
+        sensor("sensor.tibber_consumption", "4.1", "kWh", "Tibber consumption"),
+        sensor(f"sensor.{stem}_energy_month", "1", "kWh", "Smart Plug Overloop 2e Month"),
+        sensor(f"sensor.{stem}_energy", "0.924", "kWh", "Smart Plug Overloop 2e Energy"),
+        sensor(f"sensor.{stem}_power", "0.00", "W", "Smart Plug Overloop 2e Power"),
+        {"entity_id": "switch." + stem, "state": "off",
+         "attributes": {"device_class": "outlet", "friendly_name": "Smart Plug Overloop 2e"}},
+        # A Z-Wave plug with other names, and a meter whose only switch is its cloud connection.
+        sensor("sensor.wall_plug_electric_w", "3", "W", "Wall plug [W]"),
+        sensor("sensor.wall_plug_electric_kwh", "9", "kWh", "Wall plug [kWh]"),
+        {"entity_id": "switch.wall_plug", "state": "on", "attributes": {}},
+        sensor("sensor.car_meter_power", "0", "W", "Car meter Power"),
+        {"entity_id": "switch.car_meter_cloud_connection", "state": "on", "attributes": {}},
+    ]
+
+    def handle(request):
+        if request.url.path == "/api/states":
+            return httpx.Response(200, json=rows)
+        if not admin:
+            return httpx.Response(401)
+        return httpx.Response(200, text=json.dumps(
+            {f"sensor.{stem}_{kind}": device for kind in ("power", "energy_month")}))
+
+    found = await home(SimpleNamespace(handle=handle)).discover({})
+    first, second, *rest = found
+    assert second == "sensor.wall_plug_electric_kwh" and not found[second].other
+    assert found[first].label == "Smart Plug Overloop 2e"
+    assert first == "pair:sensor." + stem and not found[first].other
+    assert (found[first].reading.watts, found[first].reading.kwh) == (0, 0.924)
+    assert len(rest) == 5 and all(found[k].other for k in rest)
+    if admin:
+        assert found[first].detail == "Overloop 2e · Aqara Smart Plug EU"
 
 
 def test_power_strip_switch_is_never_guessed():
@@ -922,6 +973,6 @@ async def test_idle_ha_switch_still_requires_a_current_registry():
 
     plug = home(SimpleNamespace(handle=handle))
     source = "pair:sensor.kitchen"
-    assert not await plug.sample({source: None})
+    assert (await plug.sample({source: None}))[source].old_since(datetime.now(UTC).timestamp())
     await plug.run(source, None, "turn_off", expected=MAC)
     assert len(fake.services) == 1
