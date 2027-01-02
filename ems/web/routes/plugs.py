@@ -65,6 +65,8 @@ class Command(BaseModel):
     setting: str = Field(default="", max_length=24)
     value: str = Field(default="", max_length=24)
     confirm: bool = False
+    # The first tap on a switch also gives permission for this plug.
+    allow: bool = False
 
 
 def names(platform: str) -> str:
@@ -486,12 +488,15 @@ class Plugs:
             powers = body.setting in POWER_SETTINGS
         if not allowed:
             raise HTTPException(422, "unsupported")
-        if powers and not target["switching"]:
+        permit = body.allow and body.action in SWITCH_ACTIONS and not target["switching"]
+        if powers and not target["switching"] and not permit:
             raise HTTPException(403, "switching_off")
         risky = (body.action == "turn_off" if body.action
                  else POWER_SETTINGS.get(body.setting) == body.value)
         if risky and not body.confirm:
             raise HTTPException(409, "confirm_required")
+        if permit:
+            await asyncio.to_thread(self.store.details, body.id, switching=True)
         adapter, source = self.adapters[target["platform"]], target["source"]
         try:
             secret = (await self.secrets([target])).get(source)
@@ -518,7 +523,7 @@ class Plugs:
             await self.ctx.audit_store.append(
                 datetime.now(UTC).isoformat(), "config", f"Smart plug {target['name']}: {what}",
                 {"plug": target["name"], "action": body.action, "setting": body.setting,
-                 "value": body.value})
+                 "value": body.value} | ({"switching_allowed": True} if permit else {}))
         # Show the result of the tap, not the state from up to a minute ago.
         try:
             await self.sample(only=body.id)
@@ -575,14 +580,20 @@ class Plugs:
                 raise HTTPException(403, "local_admin_required")
             if bool(body.action) == bool(body.setting):
                 raise HTTPException(422, "unsupported")
-            if self.lock.locked() or not self.limiter.allow("plugs"):
+            if not self.limiter.allow("plugs"):
                 raise HTTPException(429, "busy")
-            async with self.lock:
-                try:
-                    return await self.command(body)
-                except HTTPException:
-                    raise
-                except Exception:
-                    raise HTTPException(503, "unavailable") from None
+            try:
+                # Another tap or the minute reading may just be busy: a switch waits for it.
+                await asyncio.wait_for(self.lock.acquire(), 5)
+            except TimeoutError:
+                raise HTTPException(429, "busy") from None
+            try:
+                return await self.command(body)
+            except HTTPException:
+                raise
+            except Exception:
+                raise HTTPException(503, "unavailable") from None
+            finally:
+                self.lock.release()
 
         return router

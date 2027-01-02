@@ -1,4 +1,4 @@
-"""POST /api/settings/devices: name, room, messages and the extra energy meters.
+"""POST /api/settings/devices: name, room, messages, switch guard and the extra energy meters.
 
 One small change at a time, saved at once. Nothing here writes to a device."""
 
@@ -14,6 +14,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from ems.consumers.plug_model import usual_guard
 from ems.house_devices import (
     HOUSE,
     KEY,
@@ -35,13 +36,14 @@ ROLE_KEYS = ("meters.solar_ip", "meters.car_ip")
 
 class Change(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-    action: Literal["label", "alert", "measures", "replace", "remove"]
+    action: Literal["label", "alert", "measures", "guard", "replace", "remove"]
     id: str = Field(min_length=1, max_length=80)
     name: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[^\x00-\x1f]*$")
     room: str | None = Field(default=None, max_length=40, pattern=r"^[^\x00-\x1f]*$")
     alert: Literal["offline", "done"] = "offline"
     on: bool = False
     measures: str = Field(default="", max_length=12)
+    guard: Literal["direct", "ask", "locked"] = "ask"
     ip: str = Field(default="", max_length=15)
 
 
@@ -162,6 +164,16 @@ def build_router(
             # An outage from before this moment belongs to the previous choice.
             care = with_choice(care, body.id, **{
                 body.alert: body.on, body.alert + "_since": now_utc().isoformat()})
+        elif body.action == "guard":
+            if not body.id.startswith("plug-"):
+                raise HTTPException(422, "unsupported")
+            # The usual choice is not stored, so it follows another kind of appliance.
+            # Read it here: the names and kinds in memory are only refreshed every minute.
+            plug = next((t for t in await asyncio.to_thread(plugs.store.targets)
+                         if t["id"] == body.id[5:]), None)
+            appliance = plug and plug["purpose"] == "appliance"
+            usual = usual_guard(plug["kind"] if appliance else "other")
+            care = with_choice(care, body.id, guard="" if body.guard == usual else body.guard)
         elif body.action == "measures":
             if not extra or body.measures not in MEASURES:
                 raise HTTPException(422, "unsupported")

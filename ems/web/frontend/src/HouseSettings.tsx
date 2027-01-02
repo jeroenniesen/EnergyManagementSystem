@@ -1,5 +1,10 @@
-import { SmartPlugs } from "./SmartPlugs";
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
+import { about, AllDevices, DeviceIcon, partTrouble, say as named, since, summary, useDevices, type HomeDevice } from "./AllDevices";
+import { DevicePage, type Values } from "./DevicePage";
+import { DeviceRoles, useRolesState } from "./DeviceRoles";
+import { deviceOf, houseHash, isHouseHash, keyFromHash, keyOf, loose, needsCheck } from "./homeList";
+import { PlugSwitch } from "./PlugSwitch";
+import { toast } from "./toast";
 import { apiFetch } from "./auth";
 import { Icon, type IconName } from "./icons";
 import { tr, locale } from "./i18n";
@@ -229,6 +234,8 @@ function Household({
   onCapacity,
   reload,
   onDirty,
+  onSaved,
+  more,
 }: {
   snapshot: Snapshot;
   canEdit: boolean;
@@ -237,23 +244,34 @@ function Household({
   onCapacity?: (value: number) => void;
   reload: () => void;
   onDirty: (v: boolean) => void;
+  onSaved?: (values: Values, configured?: string[]) => void;
+  more?: ReactNode;
 }) {
   const [saved, setSaved] = useState(s);
   const [layout, setLayout] = useState(s.layout);
   const [report, setReport] = useState(s);
-  const [selected, select] = useState(
-    s.layout.nodes.find((n) => n.kind === "charger")?.id || "grid",
-  );
-  const [deep, show] = useState(false),
-    [tab, setTab] = useState(false),
+  // What is open at the side: a device, "node-<id>" for a drawn part, or "sources".
+  const [key, open] = useState(() => keyFromHash(window.location.hash)),
     [screen, setScreen] = useState("detail");
+  const { data: overview, failed: silent, reload: readDevices } = useDevices();
+  const devices = overview?.devices ?? [];
+  const roles = useRolesState();
+  const [guideFirst] = useState(() => !!s.journey && s.journey.revision > 0 && s.journey.step !== "complete");
   const [busy, wait] = useState(false),
-    [message, say] = useState(""),
     [dirty, mark] = useState(false);
+  const now = useRef({ dirty, saved });
+  now.current = { dirty, saved };
   const editable = saved.editable && canEdit;
   const nodes = layout.nodes;
   const get = (id: string) => nodes.find((x) => x.id === id);
-  const item = get(selected) ?? nodes[0];
+  const device = devices.find((d) => d.id === key);
+  const asked = key.startsWith("node-") ? get(key.slice(5)) : nodes.find((n) => keyOf(n, devices, nodes) === key);
+  // An unknown address, such as a device that was removed, opens the list.
+  const at = device || asked || key === "sources" || (key && !overview && !silent) ? key : "";
+  const item = asked ?? get("grid")!;
+  const shown = device ?? deviceOf(item, devices, nodes);
+  const loading = !!at && at !== "sources" && !device && !asked;
+  const deep = !!at || screen !== "detail";
   const children = (id: string) => nodes.filter((x) => x.parent === id);
   function ancestors(x: Unit, list = nodes) {
     const chain: Unit[] = [];
@@ -276,7 +294,6 @@ function Household({
   function edit(changes: Partial<Layout>) {
     mark(true);
     onDirty(true);
-    say("");
     setLayout({ ...layout, ...changes });
   }
   function patch(v: Partial<Unit>, target = item.id) {
@@ -289,11 +306,66 @@ function Household({
       ),
     });
   }
-  function go(id: string) {
-    select(id);
-    show(true);
+  function goTo(next: string) {
     setScreen("detail");
-    setTab(false);
+    open(next);
+    if (next !== keyFromHash(window.location.hash)) window.location.hash = houseHash(next);
+  }
+  function go(id: string) {
+    const node = get(id);
+    goTo(node ? keyOf(node, devices, nodes) : "node-" + id);
+  }
+  useEffect(() => {
+    const follow = () => {
+      if (!isHouseHash(window.location.hash)) return;
+      open(keyFromHash(window.location.hash));
+      setScreen("detail");
+    };
+    window.addEventListener("hashchange", follow);
+    window.addEventListener("popstate", follow);
+    return () => {
+      window.removeEventListener("hashchange", follow);
+      window.removeEventListener("popstate", follow);
+    };
+  }, []);
+  const last = useRef(""); // the row that gets the focus back
+  useEffect(() => {
+    if (key) last.current = key;
+    else if (last.current) {
+      document.querySelector<HTMLElement>(`[data-row="${CSS.escape(last.current)}"]`)?.focus();
+      last.current = "";
+    }
+  }, [key]);
+  /** A name or limit saved at the side also changes the layout. Keep what is being edited here. */
+  async function afterSave() {
+    readDevices();
+    try {
+      const r = await apiFetch(endpoint);
+      if (!r.ok) return;
+      const fresh: Snapshot = await r.json();
+      const wires = (l: Layout) => JSON.stringify(l.nodes.map((n) => ({ ...n, name: "", location: "", balancing: false, scope: "" })));
+      if (now.current.dirty) {
+        // Somebody else drew something: saving will say so instead of overwriting it.
+        if (wires(fresh.layout) !== wires(now.current.saved.layout)) return;
+        // What was not touched here follows the server, also the load balancing of a charger.
+        const before = now.current.saved.layout.nodes;
+        setLayout((old) => ({ ...old, nodes: old.nodes.map((n) => {
+          const was = before.find((x) => x.id === n.id), same = fresh.layout.nodes.find((x) => x.id === n.id);
+          if (!was || !same) return n;
+          return {
+            ...n,
+            name: n.name === was.name ? same.name : n.name,
+            location: n.location === was.location ? same.location : n.location,
+            balancing: n.balancing === was.balancing ? same.balancing : n.balancing,
+            scope: n.scope === was.scope ? same.scope : n.scope,
+          };
+        }) }));
+      } else setLayout(fresh.layout);
+      setSaved(fresh);
+      setReport(fresh);
+    } catch {
+      /* the next refresh shows it */
+    }
   }
   function add(kind: string) {
     const id = "d" + crypto.getRandomValues(new Uint32Array(2)).join("-");
@@ -317,7 +389,7 @@ function Household({
         },
       ],
     });
-    go(id);
+    goTo("node-" + id);
   }
   async function refreshGuide(){
     const response=await apiFetch(endpoint);
@@ -355,7 +427,6 @@ function Household({
     )
       return;
     wait(true);
-    say("");
     try {
       const r = await apiFetch(endpoint, {
         method: "POST",
@@ -363,7 +434,7 @@ function Household({
         body: JSON.stringify({ revision: saved.revision, action, layout }),
       });
       if (!r.ok) {
-        say(
+        toast({ bad: true, text:
           r.status === 409
             ? tr(
                 "Er is elders iets gewijzigd. Laad opnieuw voor je verdergaat.",
@@ -372,14 +443,12 @@ function Household({
             : tr(
                 "Controleer de indeling en je rechten. Er is niets opgeslagen.",
                 "Check your layout and permissions. Nothing saved.",
-              ),
-        );
+              ) });
         return;
       }
       const data: Snapshot = await r.json();
       setReport(data);
       if (action === "preview") {
-        show(true);
         setScreen("review");
         return;
       }
@@ -387,62 +456,67 @@ function Household({
       setSaved(data);
       mark(false);
       onDirty(false);
-      show(false);
-      setScreen("detail");
-      select("grid");
+      goTo("");
+      readDevices();
       if (action === "activate") {
         const cars = data.layout.nodes.filter((n) => n.kind === "charger");
         if (cars.length === 1)
           onBalance(cars[0].balancing && cars[0].scope === "grid");
       }
-      say(
+      toast({ text:
         action === "draft"
           ? tr("Concept bewaard", "Draft saved")
           : action === "activate"
             ? tr("Indeling bevestigd", "Layout confirmed")
-            : tr("Concept verwijderd", "Draft discarded"),
-      );
+            : tr("Concept verwijderd", "Draft discarded") });
     } catch {
-      say(
-        tr(
-          "Geen verbinding. Controleer de opgeslagen versie.",
-          "Connection lost. Check the saved version.",
-        ),
-      );
+      toast({ bad: true, text: tr("Geen verbinding. Controleer de opgeslagen versie.",
+        "Connection lost. Check the saved version.") });
     } finally {
       wait(false);
     }
   }
+  /** One line in the list, the same for a linked device and a drawn part. */
+  function row(id: string, d: HomeDevice | undefined, n?: Unit, hint = "") {
+    const name = d ? named(d.name) : title(n!);
+    const value = d ? summary(d) : watts(report.power[n!.source]);
+    const check = n && report.report.issues.some((i) => i.node === n.id && i.code !== "missing");
+    const trouble = d && (d.access_lost || d.state !== "fresh" ? since(d) : partTrouble(d));
+    return (
+      <div className="hh-row" data-current={screen === "detail" && !loading && shownKey === id}>
+        <button
+          type="button"
+          className="hh-node"
+          data-row={id}
+          data-device={d?.id}
+          data-testid={n ? "house-node-" + n.id : undefined}
+          onClick={() => goTo(id)}
+        >
+          {d ? <DeviceIcon kind={d.kind} /> : <Icon name={symbols[n!.kind]} />}
+          <span>
+            <b>{name}</b>
+            <small>{hint || (d ? about(d) : n!.location || sourceName(n!))}</small>
+            {trouble && <small className="hh-amber">{trouble}</small>}
+            {check && <small className="hh-amber">{tr("Nog controleren", "Needs a check")}</small>}
+          </span>
+          <strong>{value}</strong>
+        </button>
+        {d?.plug && overview?.editable && <PlugSwitch device={d} reload={readDevices} />}
+      </div>
+    );
+  }
   function tree(n: Unit, level = 0): ReactNode {
-    const path = ancestors(n).reverse().map(title).join(" › ");
+    const below = children(n.id);
+    const cars = n.kind === "charger" ? others.energy.filter((d) => d.kind === "car") : [];
+    const first = level === 0 ? others.energy.filter((d) => d.kind !== "car" || !hasCharger) : [];
     return (
       <li key={n.id}>
-        <button
-          className="hh-node"
-          data-current={screen === "detail" && item.id === n.id}
-          data-testid={"house-node-" + n.id}
-          onClick={() => go(n.id)}
-          aria-label={[path, title(n), watts(report.power[n.source])]
-            .filter(Boolean)
-            .join(" › ")}
-        >
-          <Icon name={symbols[n.kind]} />
-          <span>
-            <b>{title(n)}</b>
-            <small>
-              {n.location ||
-                (level > 2
-                  ? path
-                  : n.kind === "grid"
-                    ? (savedFuse ?? report.fuse)
-                    : sourceName(n))}
-            </small>
-          </span>
-          <strong>{watts(report.power[n.source])}</strong>›
-        </button>
-        {!!children(n.id).length && (
+        {row(keyOf(n, devices, nodes), deviceOf(n, devices, nodes), n,
+          n.kind === "grid" ? savedFuse ?? report.fuse : level > 2 ? ancestors(n).reverse().map(title).join(" › ") : "")}
+        {!!(below.length + cars.length + first.length) && (
           <ul className={level > 3 ? "hh-flat" : ""}>
-            {children(n.id).map((c) => tree(c, level + 1))}
+            {below.map((c) => tree(c, level + 1))}
+            {[...first, ...(cars.length && n === charger ? cars : [])].map((d) => <li key={d.id}>{row(d.id, d)}</li>)}
           </ul>
         )}
       </li>
@@ -564,167 +638,184 @@ function Household({
     Object.fromEntries(list.map((n) => [n.id, title(n)]));
   const car = item.kind === "charger";
   const scope = ancestors(item);
-  const actions = (
-    <div className="hh-actions">
-      {editable && (dirty || saved.draft) && (
-        <button className="hh-link" onClick={() => run("discard")}>
-          {tr("Verwerp", "Discard")}
-        </button>
-      )}
-      {editable && dirty && (
-        <button className="hh-link" onClick={() => run("draft")}>
-          {tr("Concept bewaren", "Save draft")}
-        </button>
-      )}
-      {screen !== "review" && (
-        <button
-          className="hh-primary"
-          onClick={() =>
-            editable ? run("preview") : (setScreen("review"), show(true))
-          }
-        >
-          {tr("Controleer indeling", "Check layout")} ›
-        </button>
-      )}
+  const charger = nodes.find((n) => n.kind === "charger");
+  const hasCharger = !!charger;
+  const others = loose(nodes, devices);
+  const shownKey = at === "sources" ? at : shown?.id ?? "node-" + item.id;
+  const problem = needsCheck({ dirty, draft: saved.draft, active: saved.active, issues: report.report.issues });
+  function undo() {
+    setLayout(saved.layout);
+    setReport(saved);
+    mark(false);
+    onDirty(false);
+    setScreen("detail");
+    if (key.startsWith("node-") && !saved.layout.nodes.some((n) => "node-" + n.id === key)) goTo("");
+  }
+  const check = editable && problem && screen !== "add" && (
+    <div className="hh-check" role="status">
+      <p>{problem === "changed" ? tr("Je hebt de indeling gewijzigd.", "You changed the layout.")
+        : problem === "unconfirmed" ? tr("Je indeling is nog niet bevestigd.", "Your layout is not confirmed yet.")
+        : tr("De metingen passen niet bij je indeling.", "The readings do not fit your layout.")}</p>
+      <div>
+        {screen !== "review" && (
+          <button type="button" className="hh-primary" onClick={() => run("preview")}>
+            {tr("Controleer indeling", "Check layout")}
+          </button>
+        )}
+        {screen === "review" && dirty && (
+          <button type="button" onClick={() => run("draft")}>{tr("Concept bewaren", "Save draft")}</button>
+        )}
+        {dirty ? <button type="button" onClick={undo}>{tr("Toch niet", "Never mind")}</button>
+          : saved.draft && <button type="button" onClick={() => run("discard")}>{tr("Concept weggooien", "Discard draft")}</button>}
+      </div>
     </div>
   );
-  return (
-    <fieldset className="hh-wrap" disabled={busy} data-testid="house-editor">
-      <div className="hh-state" role="status">
-        {message ||
-          (dirty
-            ? tr("Niet opgeslagen", "Unsaved")
-            : saved.draft
-              ? tr("Bewaard concept", "Saved draft")
-              : saved.active
-                ? tr("Bevestigde indeling", "Confirmed layout")
-                : tr("Voorgestelde indeling", "Suggested layout"))}
-        <button
-          className="hh-link"
-          onClick={() => {
-            if (
-              !dirty ||
-              window.confirm(
-                tr("Lokale wijzigingen verwijderen?", "Discard local changes?"),
-              )
-            )
-              reload();
-          }}
-        >
-          {tr("Vernieuwen", "Refresh")}
-        </button>
-      </div>
-      <div className="hh-grid" data-deep={deep}>
-        <section className="hh-panel hh-tree">
-          <div className="hh-hero">
-            <div>
-              {(report.power.grid ?? 0) < 0
-                ? tr("Teruglevering", "Grid export")
-                : tr("Netafname", "Net import")}
-              <strong>
-                {watts(
-                  report.power.grid == null
-                    ? null
-                    : Math.abs(report.power.grid),
-                )}
-              </strong>
-              <small>
-                {report.at
-                  ? new Date(report.at).toLocaleTimeString(locale())
-                  : tr("Geen meting", "No reading")}
-              </small>
-            </div>
-            <HousePreview/>
-          </div>
-          <ArtEditor source={house} editable={editable && "journey" in saved}/>
-          {editable&&"journey" in saved&&<HouseJourney inspect={go} home={saved} dirty={dirty} review={()=>run("preview")} reload={refreshGuide}/>}
-          {editable &&
-            screen !== "add" &&
-            saved.peblar &&
-            (saved.peblar.ip || saved.peblar.source === "environment") && (
-              <PeblarSetup
-                revision={saved.revision}
-                config={saved.peblar}
-                dirty={dirty}
-                wait={wait}
-                reload={reload}
-              />
-            )}
-          <ul>{tree(get("grid")!)}</ul>
-          {screen !== "add" && <SmartPlugs mode="setup" />}
-          {editable && (
-            <button type="button" className="hh-primary hh-add" disabled={dirty}
-              onClick={() => openAddDevice("manage/settings/house")}>
-              ＋ {tr("Apparaat toevoegen", "Add device")}
-            </button>
-          )}
-          {editable && dirty && note(tr("Bewaar eerst je indeling om een apparaat toe te voegen.", "Save your layout first to add a device."))}
-          {editable && nodes.length < 48 && (
-            <button type="button" className="hh-link" onClick={() => { show(true); setScreen("add"); }}>
-              {tr("Onderdeel tekenen zonder koppeling", "Draw a part without linking")} ›
-            </button>
-          )}
-          <div className="hh-compact">{actions}</div>
-        </section>
-        <section className="hh-panel hh-editor">
-          <button
-            className="hh-link hh-compact"
-            onClick={() => {
-              show(false);
-              setScreen("detail");
-            }}
-          >
-            ‹ {tr("Mijn huis", "My home")}
-          </button>
-          {screen === "review" ? (
-            review()
-          ) : screen === "add" ? (
-            <DrawDevice
-              battery={!!saved.commissioning && nodes.some((n) => n.kind === "battery")}
-              taken={["charger", ...(saved.commissioning ? [] : ["battery"])].filter((k) => nodes.some((n) => n.kind === k))}
-              onCapacity={onCapacity}
-              add={add}
-              close={() => {
-                show(false);
-                setScreen("detail");
-              }}
-              categories={[
-                "charger",
-                "meter",
-                "battery",
-                "solar",
-                "heat",
-                "load",
-              ].map((key) => ({
-                key,
-                label: names()[key],
-                icon: symbols[key],
-              }))}
-            />
-          ) : (
-            <>
-              <h3>
-                <Icon name={symbols[item.kind]} /> {title(item)}
-              </h3>
-              {car && (
-                <div className="hh-tabs">
-                  {[tr("Aansluiting", "Connection"), "Load balancing"].map(
-                    (t, j) => (
+  const peblar = editable && saved.peblar && (saved.peblar.ip || saved.peblar.source === "environment") && (
+    <PeblarSetup revision={saved.revision} config={saved.peblar} dirty={dirty} wait={wait}
+      reload={() => { readDevices(); reload(); }} />
+  );
+  const labelled = !!shown && !!overview?.manage && !overview.demo; // name and room save at once above
+  const guide = editable && "journey" in saved && (
+    <HouseJourney inspect={go} home={saved} dirty={dirty} review={() => run("preview")} reload={refreshGuide} />
+  );
+  const wiring = (
+    <fieldset className={shown ? "dp-card" : undefined} disabled={!editable}>
+
+                    {!labelled && field(tr("Naam", "Name"), item.name, (name) =>
+                      patch({ name }),
+                    )}
+                    {!labelled && field(
+                      tr("Locatie", "Location"),
+                      item.location,
+                      (location) => patch({ location }),
+                    )}
+                    {item.kind !== "grid"
+                      ? picker(
+                          tr("Aangesloten achter", "Connected behind"),
+                          item.parent,
+                          toOptions(groups),
+                          (parent) => patch({ parent }),
+                        )
+                      : !labelled && line(
+                          tr("Hoofdzekering", "Main fuse"),
+                          savedFuse ?? report.fuse,
+                        )}
+                    {picker(
+                      tr("Fasen", "Phases"),
+                      item.phase,
+                      Object.fromEntries(
+                        ["unknown", "L1", "L2", "L3", "L123"].map((k) => [
+                          k,
+                          k === "unknown" ? tr("Onbekend", "Unknown") : k,
+                        ]),
+                      ),
+                      (phase) => patch({ phase }),
+                    )}
+                    {["grid", "meter"].includes(item.kind) && (
+                      <details className="hh-note">
+                        <summary>
+                          {tr(
+                            "Bekende grenzen per fase",
+                            "Known limits per phase",
+                          )}
+                        </summary>
+                        {note(
+                          tr(
+                            "Bevestigde grenzen tellen mee voor het laadadvies. Laat onbekende grenzen leeg.",
+                            "Confirmed limits affect charging advice. Leave unknown limits blank.",
+                          ),
+                        )}
+                        {["L1", "L2", "L3"].map((phase) => (
+                          <label className="hh-line" key={phase}>
+                            {phase} (W)
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={item.limits[phase] ?? ""}
+                              onChange={(e) => {
+                                const v = e.target.value,
+                                  limits = { ...item.limits };
+                                if (!v) delete limits[phase];
+                                else if (
+                                  /^[1-9]\d*$/.test(v) &&
+                                  Number(v) <= 1000000
+                                )
+                                  limits[phase] = Number(v);
+                                else return;
+                                patch({ limits });
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </details>
+                    )}
+                    {item.kind === "heat" && (
+                      <Heating layout={layout} update={edit} />
+                    )}
+                    {picker(
+                      tr("Meten via", "Metered by"),
+                      item.source,
+                      sources(item, report),
+                      (source) => {
+                        patch({ source });
+                        // It may no longer be the same device. Stay with the part that is being edited.
+                        goTo("node-" + item.id);
+                      },
+                    )}
+                    {!shown && line(
+                      tr("Meting", "Reading"),
+                      watts(report.power[item.source]),
+                    )}
+                    {item.kind === "load" &&
+                      !item.source &&
+                      note(
+                        tr(
+                          "Dit apparaat telt mee in het overige verbruik.",
+                          "This appliance stays in other usage.",
+                        ),
+                      )}
+                    {car && (
+                      <>
+                        {picker(
+                          tr("Controlemeting", "Cross-check"),
+                          item.witness,
+                          sources(item, report, true),
+                          (witness) => patch({ witness }),
+                        )}
+                        {item.witness &&
+                          line(
+                            sourceName({ ...item, source: item.witness }),
+                            watts(report.power[item.witness]),
+                          )}
+                        {note(
+                          tr(
+                            "Alleen de hoofdmeting telt mee. De tweede meting is ter controle.",
+                            "Only the primary meter counts. The second reading is for comparison.",
+                          ),
+                        )}
+                      </>
+                    )}
+                    {item.kind !== "grid" && !shown && !children(item.id).length && (
                       <button
-                        key={t}
-                        aria-pressed={tab === !!j}
-                        onClick={() => setTab(!!j)}
+                        className="hh-link"
+                        onClick={() => {
+                          edit({ nodes: nodes.filter((n) => n !== item) });
+                          goTo("");
+                        }}
                       >
-                        {t}
+                        {tr("Uit indeling verwijderen", "Remove from layout")}
                       </button>
-                    ),
-                  )}
-                </div>
-              )}
-              <fieldset disabled={!editable}>
-                {car && tab ? (
-                  <>
-                    {toggle(
+                    )}
+      {!labelled && (item.kind === "grid" || car) && (
+        <button type="button" className="hh-link" onClick={() => { window.location.hash = "manage/settings/" + (car ? "charger" : "grid"); }}>
+          {car ? tr("Laadvermogen en laadgroep", "Charging power and circuit") : tr("Hoofdzekering instellen", "Set the main fuse")} ›
+        </button>
+      )}
+      {car && (
+        <details className="hh-note">
+          <summary>Load balancing</summary>
+
+                    {!labelled && toggle(
                       tr("Dynamische load balancing", "Dynamic load balancing"),
                       item.balancing,
                       (balancing) =>
@@ -792,133 +883,169 @@ function Household({
                         <i style={{ width: "40%" }} />
                       </div>
                     </details>
-                  </>
-                ) : (
-                  <>
-                    {field(tr("Naam", "Name"), item.name, (name) =>
-                      patch({ name }),
-                    )}
-                    {field(
-                      tr("Locatie", "Location"),
-                      item.location,
-                      (location) => patch({ location }),
-                    )}
-                    {item.kind !== "grid"
-                      ? picker(
-                          tr("Aangesloten achter", "Connected behind"),
-                          item.parent,
-                          toOptions(groups),
-                          (parent) => patch({ parent }),
-                        )
-                      : line(
-                          tr("Hoofdzekering", "Main fuse"),
-                          savedFuse ?? report.fuse,
-                        )}
-                    {picker(
-                      tr("Fasen", "Phases"),
-                      item.phase,
-                      Object.fromEntries(
-                        ["unknown", "L1", "L2", "L3", "L123"].map((k) => [
-                          k,
-                          k === "unknown" ? tr("Onbekend", "Unknown") : k,
-                        ]),
-                      ),
-                      (phase) => patch({ phase }),
-                    )}
-                    {["grid", "meter"].includes(item.kind) && (
-                      <details className="hh-note">
-                        <summary>
-                          {tr(
-                            "Bekende grenzen per fase",
-                            "Known limits per phase",
-                          )}
-                        </summary>
-                        {note(
-                          tr(
-                            "Bevestigde grenzen tellen mee voor het laadadvies. Laat onbekende grenzen leeg.",
-                            "Confirmed limits affect charging advice. Leave unknown limits blank.",
-                          ),
-                        )}
-                        {["L1", "L2", "L3"].map((phase) => (
-                          <label className="hh-line" key={phase}>
-                            {phase} (W)
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              value={item.limits[phase] ?? ""}
-                              onChange={(e) => {
-                                const v = e.target.value,
-                                  limits = { ...item.limits };
-                                if (!v) delete limits[phase];
-                                else if (
-                                  /^[1-9]\d*$/.test(v) &&
-                                  Number(v) <= 1000000
-                                )
-                                  limits[phase] = Number(v);
-                                else return;
-                                patch({ limits });
-                              }}
-                            />
-                          </label>
-                        ))}
-                      </details>
-                    )}
-                    {item.kind === "heat" && (
-                      <Heating layout={layout} update={edit} />
-                    )}
-                    {picker(
-                      tr("Meten via", "Metered by"),
-                      item.source,
-                      sources(item, report),
-                      (source) => patch({ source }),
-                    )}
-                    {line(
-                      tr("Meting", "Reading"),
-                      watts(report.power[item.source]),
-                    )}
-                    {item.kind === "load" &&
-                      !item.source &&
-                      note(
-                        tr(
-                          "Dit apparaat telt mee in het overige verbruik.",
-                          "This appliance stays in other usage.",
-                        ),
-                      )}
-                    {car && (
-                      <>
-                        {picker(
-                          tr("Controlemeting", "Cross-check"),
-                          item.witness,
-                          sources(item, report, true),
-                          (witness) => patch({ witness }),
-                        )}
-                        {item.witness &&
-                          line(
-                            sourceName({ ...item, source: item.witness }),
-                            watts(report.power[item.witness]),
-                          )}
-                        {note(
-                          tr(
-                            "Alleen de hoofdmeting telt mee. De tweede meting is ter controle.",
-                            "Only the primary meter counts. The second reading is for comparison.",
-                          ),
-                        )}
-                      </>
-                    )}
-                    {item.kind !== "grid" && !children(item.id).length && (
-                      <button
-                        className="hh-link"
-                        onClick={() => {
-                          edit({ nodes: nodes.filter((n) => n !== item) });
-                          go("grid");
-                        }}
-                      >
-                        {tr("Uit indeling verwijderen", "Remove from layout")}
-                      </button>
-                    )}
-                  </>
+        </details>
+      )}
+    </fieldset>
+  );
+  return (
+    <fieldset className="hh-wrap" disabled={busy} data-testid="house-editor">
+      <div className="hh-state" role="status">
+        {(dirty
+            ? tr("Niet opgeslagen", "Unsaved")
+            : saved.draft
+              ? tr("Bewaard concept", "Saved draft")
+              : saved.active
+                ? tr("Bevestigde indeling", "Confirmed layout")
+                : tr("Voorgestelde indeling", "Suggested layout"))}
+        <button
+          className="hh-link"
+          onClick={() => {
+            if (
+              !dirty ||
+              window.confirm(
+                tr("Lokale wijzigingen verwijderen?", "Discard local changes?"),
+              )
+            )
+              reload();
+          }}
+        >
+          {tr("Vernieuwen", "Refresh")}
+        </button>
+      </div>
+      <div className="hh-grid" data-deep={deep}>
+        <section className="hh-panel hh-tree">
+          <div className="hh-hero">
+            <div>
+              {(report.power.grid ?? 0) < 0
+                ? tr("Teruglevering", "Grid export")
+                : tr("Netafname", "Net import")}
+              <strong>
+                {watts(
+                  report.power.grid == null
+                    ? null
+                    : Math.abs(report.power.grid),
                 )}
-              </fieldset>
+              </strong>
+              <small>
+                {report.at
+                  ? new Date(report.at).toLocaleTimeString(locale())
+                  : tr("Geen meting", "No reading")}
+              </small>
+            </div>
+            <HousePreview/>
+          </div>
+          {guideFirst && guide}
+          {roles === "broken" && (
+            <div className="hh-check" role="alert">
+              <p>{tr("Je keuze van apparaten is niet te lezen. De accu regelt zichzelf.",
+                "Your choice of devices cannot be read. The battery runs itself.")}</p>
+              <div>
+                <button type="button" onClick={() => goTo("sources")}>{tr("Bekijken", "View")} ›</button>
+              </div>
+            </div>
+          )}
+          {problem === "changed" ? <div className="hh-compact">{check}</div> : screen !== "review" && check}
+          {silent && note(tr("De metingen zijn nu niet op te halen.", "The readings are unavailable right now."))}
+          <ul>{tree(get("grid")!)}</ul>
+          {([[tr("Stekkers", "Plugs"), others.plugs], [tr("Slimme apparaten", "Smart appliances"), others.appliances]] as const)
+            .filter(([, list]) => list.length).map(([name, list]) => (
+              <section key={name} aria-label={name}>
+                <h3 className="hh-group">{name}</h3>
+                <ul>{list.map((d) => <li key={d.id}>{row(d.id, d)}</li>)}</ul>
+              </section>
+            ))}
+          {overview?.appliances_pending && note(tr("Je slimme apparaten verschijnen zodra EMS ze heeft uitgelezen.",
+            "Your smart appliances appear once EMS has read them."))}
+          {!hasCharger && peblar}
+          {editable && (
+            <button type="button" className="hh-primary hh-add" disabled={dirty}
+              onClick={() => openAddDevice("manage/settings/house")}>
+              ＋ {tr("Apparaat toevoegen", "Add device")}
+            </button>
+          )}
+          {editable && dirty && note(tr("Bewaar eerst je indeling om een apparaat toe te voegen.", "Save your layout first to add a device."))}
+          <h3 className="hh-group">{tr("Meer", "More")}</h3>
+          <div className="hh-more">
+            {roles && (
+              <button type="button" className="hh-link" data-row="sources" data-testid="open-sources" onClick={() => goTo("sources")}>
+                {tr("Waarmee EMS rekent", "What EMS calculates with")} ›
+              </button>
+            )}
+            {editable && nodes.length < 48 && (
+              <button type="button" className="hh-link" onClick={() => setScreen("add")}>
+                {tr("Onderdeel tekenen zonder koppeling", "Draw a part without linking")} ›
+              </button>
+            )}
+            {!guideFirst && guide}
+            <ArtEditor source={house} editable={editable && "journey" in saved}/>
+            {more}
+          </div>
+        </section>
+        <section className="hh-panel hh-editor">
+          {(screen !== "detail" || !shown || at === "sources") && (
+            <button type="button" className="hh-link hh-compact" onClick={() => goTo("")}>
+              ‹ {tr("Mijn huis", "My home")}
+            </button>
+          )}
+          {screen === "review" ? (
+            <>
+              {review()}
+              {check}
+            </>
+          ) : screen === "add" ? (
+            <DrawDevice
+              battery={!!saved.commissioning && nodes.some((n) => n.kind === "battery")}
+              taken={["charger", ...(saved.commissioning ? [] : ["battery"])].filter((k) => nodes.some((n) => n.kind === k))}
+              onCapacity={onCapacity}
+              add={add}
+              close={() => setScreen("detail")}
+              categories={[
+                "charger",
+                "meter",
+                "battery",
+                "solar",
+                "heat",
+                "load",
+              ].map((key) => ({
+                key,
+                label: names()[key],
+                icon: symbols[key],
+              }))}
+            />
+          ) : at === "sources" ? (
+            <div data-testid="sources">
+              {problem === "changed" && check}
+              <DeviceRoles />
+            </div>
+          ) : loading ? (
+            <p role="status">{tr("Laden…", "Loading…")}</p>
+          ) : shown ? (
+            <DevicePage
+              key={shown.id}
+              device={shown}
+              editable={overview!.editable}
+              manage={!!overview!.manage && !overview!.demo}
+              focus={!!at}
+              back={(message) => {
+                goTo("");
+                if (!message) return;
+                toast({ text: message });
+                void afterSave();
+              }}
+              reload={() => void afterSave()}
+              onSaved={onSaved}
+              notice={problem === "changed" && check}
+              link={peblar}
+              wiring={nodes.some((n) => deviceOf(n, [shown], nodes)) && wiring}
+            />
+          ) : (
+            <>
+              {problem === "changed" && check}
+              <h3>
+                <Icon name={symbols[item.kind]} /> {title(item)}
+              </h3>
+              {wiring}
+              {car && peblar}
             </>
           )}
           {!editable &&
@@ -928,7 +1055,6 @@ function Household({
                 "Read only. An administrator can edit this layout.",
               ),
             )}
-          {(screen !== "add" || dirty) && actions}
         </section>
       </div>
     </fieldset>
@@ -940,6 +1066,9 @@ export function HouseSettings(props: {
   savedFuse?: string;
   onBalance: (v: boolean) => void;
   onCapacity?: (value: number) => void;
+  onSaved?: (values: Values, configured?: string[]) => void;
+  /** Other settings of the home, under "More". */
+  more?: ReactNode;
 }) {
   const [data, set] = useState<Snapshot>(),
     [retry, refresh] = useState(0),
@@ -965,12 +1094,13 @@ export function HouseSettings(props: {
   }, [retry]);
   if (failed)
     return (
-      <button onClick={() => refresh(retry + 1)}>
-        {tr(
-          "Mijn huis niet beschikbaar. Probeer opnieuw.",
-          "Home unavailable. Retry.",
-        )}
-      </button>
+      <>
+        <button type="button" className="btn-ghost" onClick={() => refresh(retry + 1)}>
+          {tr("Je indeling is niet bereikbaar. Probeer opnieuw.", "Your layout is unavailable. Try again.")}
+        </button>
+        <AllDevices />
+        {props.more}
+      </>
     );
   return data ? (
     <Household

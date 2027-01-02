@@ -38,7 +38,7 @@ Bij een bronwissel zie je op het web en op de iPhone welke bron nu meet en welke
 
 ## Extra gegevens, instellingen en schakelen
 
-**Instellingen → Mijn huis → Alle apparaten** toont alles wat EMS uitleest. Tik op een apparaat om het in te stellen. Onder *Alle metingen* staat wat de stekker verder meldt, zoals spanning, temperatuur en wifi-signaal. Die gegevens worden getoond, niet bewaard, en tellen nergens in mee.
+**Instellingen → Mijn huis** toont alles wat EMS uitleest. Tik op een apparaat om het in te stellen. Onder *Alle metingen* staat wat de stekker verder meldt, zoals spanning, temperatuur en wifi-signaal. Die gegevens worden getoond, niet bewaard, en tellen nergens in mee.
 
 | | Shelly | HomeWizard | Matter | Home Assistant |
 |---|---|---|---|---|
@@ -47,7 +47,13 @@ Bij een bronwissel zie je op het web en op de iPhone welke bron nu meet en welke
 | Lampje | ja | laten knipperen | nee | nee |
 | Vergrendeld op aan | nee | ja | nee | nee |
 
-Schakelen staat per stekker uit tot je het toestaat op de pagina van de stekker. Dat geldt ook voor *Na stroomuitval* en *Vergrendeld op aan*, want die kunnen de stekker ook aan- of uitzetten. Uitzetten vraagt altijd een bevestiging. EMS legt schakelen en instellen vast in het logboek. Voor de extra gegevens en het schakelen via Home Assistant is een token van een beheerder nodig. Zonder dat token blijft het meten werken.
+Je zet een stekker aan of uit met de schakelaar in **Mijn huis** of op **Vandaag**. De eerste keer vraagt EMS per stekker of dat mag. Daarna hangt het van het apparaat af:
+
+- **Schakelt direct**, zoals een lamp. Je kunt het meteen ongedaan maken.
+- **Vraagt eerst**, bij iets dat heet wordt zodra je het aanzet, of bij een programma of werk dat verloren gaat zodra je het uitzet. Ook bij *Ander apparaat*, omdat EMS dan niet weet wat eraan hangt.
+- **Op slot in de lijst**, zoals een vriezer of router. Uitzetten kan alleen op de pagina van de stekker en vraagt altijd een bevestiging.
+
+Je kiest dit per stekker zelf bij *De schakelaar*. Alleen een beheerder kan thuis schakelen. EMS schakelt nooit uit zichzelf. De toestemming geldt ook voor *Na stroomuitval* en *Vergrendeld op aan*, want die kunnen de stekker ook aan- of uitzetten. EMS legt schakelen en instellen vast in het logboek. Voor de extra gegevens en het schakelen via Home Assistant is een token van een beheerder nodig. Zonder dat token blijft het meten werken.
 
 Na het terugzetten van een back-up blijven je meetbronnen als voorkeur bewaard. EMS gebruikt eerst de oorspronkelijke meters. Na een nieuwe proefweek kun je de andere bronnen opnieuw bevestigen. Controleer de aansluitingen en geef per stekker opnieuw toestemming als je die wilt bedienen.
 

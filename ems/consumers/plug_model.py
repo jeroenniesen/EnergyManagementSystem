@@ -41,6 +41,28 @@ ACTIONS: dict[str, tuple[str, str]] = {
 }
 # These change the power to the appliance, so the owner has to allow them per plug.
 SWITCH_ACTIONS = ("turn_on", "turn_off")
+# How careful the switch of a plug is. The resident can choose another one per plug.
+GUARDS = ("direct", "ask", "locked")
+# These have to stay on. Lists show a lock; the switch is only on the page of the device.
+_STAYS_ON = frozenset({"fridge", "freezer", "network", "aquarium", "pond"})
+# Turning these on without somebody next to it can start a fire.
+_HOT = frozenset({"iron", "heater", "airfryer", "kettle", "coffee", "microwave"})
+# Turning these off loses work or stops a programme halfway. Nobody knows what "other" is.
+_BUSY = frozenset({"computer", "office", "console", "washer", "dryer", "combo", "dishwasher",
+                   "boiler", "other"})
+
+
+def usual_guard(kind: str) -> str:
+    return "locked" if kind in _STAYS_ON else "ask" if kind in _HOT | _BUSY else "direct"
+
+
+def asks_first(kind: str, guard: str, action: str) -> bool:
+    """Does a tap on this switch need a question first?"""
+    if guard == "ask" and usual_guard(kind) == "ask":
+        return action == ("turn_on" if kind in _HOT else "turn_off")
+    return guard == "ask" or (guard == "locked" and action == "turn_off")
+
+
 # Settings that can change the power as well: "locked on" switches the plug on. The value named
 # here needs a confirmation.
 POWER_SETTINGS = {"power_on_state": "off", "switch_lock": "on"}

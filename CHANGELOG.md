@@ -5,6 +5,17 @@ see [docs/releasing.md](docs/releasing.md) for how releases are cut.
 
 ## [Unreleased]
 
+- **My home** on the web is now the one place for all your devices. The list shows
+  every meter, battery, charger, car, plug and appliance, and every device opens
+  the same way: at the side, or on a phone over the list. **All devices** has become
+  part of it; old links and bookmarks open the same device.
+- Switch a plug with one tap, in My home and on Today. EMS asks for permission once
+  per plug. A lamp switches at once and can be undone, a washing machine or iron asks
+  first, and a freezer or router is locked in the list. You can change this per plug.
+  Only an administrator at home can switch, and EMS never does it by itself.
+- **Check layout** only appears when you changed a connection, when the layout was not
+  confirmed yet or when the readings do not fit.
+
 ## [0.51.2] - 2027-01-02
 
 - Mac mini migration preserves the relay push counter and skips Finder metadata.

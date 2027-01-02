@@ -667,6 +667,28 @@ def test_switching_needs_permission_and_confirmation(api):
     assert command(action="turn_on").status_code == 403
 
 
+def test_first_tap_gives_permission_for_this_plug_only_with_a_confirmation(api):
+    uid = link(api)
+
+    def command(**kw):
+        return api.client.post(COMMAND, json={"id": uid, **kw})
+
+    def allowed():
+        return next(t for t in api.store.targets() if t["id"] == uid)["switching"]
+
+    assert command(action="turn_off", allow=True).json()["detail"] == "confirm_required"
+    # Permission comes with a tap on the switch, never with a setting.
+    refused = command(setting="power_on_state", value="off", allow=True, confirm=True)
+    assert refused.json()["detail"] == "switching_off"
+    assert not allowed()
+    assert command(action="turn_off", allow=True, confirm=True).status_code == 200
+    assert allowed() and api.fake.app["switch:0"]["output"] is False
+    assert api.log[-1][3]["switching_allowed"] is True
+    assert command(action="turn_on").status_code == 200
+    api.client.headers.pop("demo")
+    assert command(action="turn_on", allow=True).status_code == 403
+
+
 def test_several_outlets_are_offered_after_the_password(api):
     api.fake.app["switch:1"] = api.fake.app["switch:0"] | {"id": 1, "apower": 12}
     api.fake.password = " met spatie "

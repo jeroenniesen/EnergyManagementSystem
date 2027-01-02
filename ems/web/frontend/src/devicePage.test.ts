@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { choices, deviceFromHash, deviceHash, expectedLimits, typed } from "./devicePageRules";
-import { parseAppHash } from "./settingsRoute";
+import { choices, expectedLimits, typed } from "./devicePageRules";
 
 describe("the page of one device", () => {
-  it("has its own address inside Alle apparaten", () => {
-    expect(deviceFromHash("#" + deviceHash("plug-a b"))).toBe("plug-a b");
-    expect(deviceFromHash("#manage/settings/devices")).toBe("");
-    expect(deviceFromHash("#manage/settings/devices/%E0%A4%A")).toBe("");
-    expect(parseAppHash("#" + deviceHash("grid"))).toMatchObject({ settingsSection: "devices", settingsSectionKnown: true });
-    expect(parseAppHash("#manage/settings/battery/x").settingsSection).toBeUndefined();
-  });
   it("keeps a value that is not among the usual ones", () => {
     expect(choices([5, 10, 20], 12)).toEqual([5, 10, 12, 20]);
     expect(choices([5, 10, 20], 10, 8, 15)).toEqual([10]);

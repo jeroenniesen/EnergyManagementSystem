@@ -1,5 +1,4 @@
 import { AddDevice } from "./AddDevice";
-import { AllDevices } from "./AllDevices";
 import { TibberVehicle } from "./TibberVehicle";
 import { BatteryOptions } from "./BatteryOptions";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -7,7 +6,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { topics, directory, topicFor, topicTitle, topicIcons, fieldOwner, aliases, serviceLinks } from "./settingsMap";
 import type { ManageTab } from "./Manage";
 import "./settingsHub.css";
-import { HousePreview, HouseSettings } from "./HouseSettings";
+import { isHouseHash } from "./homeList";
+import { HouseSettings } from "./HouseSettings";
 import { InstallationStatus, ContractExample } from "./InstallationStatus";
 import { SettingsTrip } from "./SettingsTrip";
 import { AccountTokens } from "./AccountTokens";
@@ -169,14 +169,13 @@ function restartPollConfig(): { intervalMs: number; timeoutMs: number } {
 
 const GROUP_TITLE = localized<Record<string, string>>({
   nl: {
-    grid:"Netaansluiting en laadgroep", charger:"Laadpaal", delivery:"Meldingsdiensten", house: "Indeling en apparaten", overview: "Installatiestatus", diagnostics: "Diagnose",
+    grid:"Netaansluiting en laadgroep", charger:"Laadpaal", delivery:"Meldingsdiensten", house: "Mijn huis", overview: "Installatiestatus", diagnostics: "Diagnose",
     strategy: "Batterijstrategie",
     connection: "Verbinding",
     meters: "Energiemeters (HomeWizard)",
     battery: "Thuisaccu",
     prices: "Energiecontract",
     consumers: "Apparaten",
-    devices: "Alle apparaten",
     "add-device": "Apparaat toevoegen",
     site: "Zon & locatie",
     control: "Bediening & veiligheid",
@@ -191,14 +190,13 @@ const GROUP_TITLE = localized<Record<string, string>>({
     away: "Vakantie",
   },
   en: {
-    grid:"Grid connection and charger circuit", charger:"Charger", delivery:"Notification services", house: "Layout and devices", overview: "Installation status", diagnostics: "Diagnostics",
+    grid:"Grid connection and charger circuit", charger:"Charger", delivery:"Notification services", house: "My home", overview: "Installation status", diagnostics: "Diagnostics",
     strategy: "Battery strategy",
     connection: "Connection",
     meters: "Energy meters (HomeWizard)",
     battery: "Home battery",
     prices: "Energy contract",
     consumers: "Appliances",
-    devices: "All devices",
     "add-device": "Add device",
     site: "Solar & location",
     control: "Control & safety",
@@ -217,7 +215,7 @@ const GROUP_HINT = localized<Record<string, string>>({
   nl: {
     overview: "De laatste metingen van je batterij en meters.",
     "add-device": "EMS zoekt zelf. Je kiest het apparaat en controleert de meting.",
-    devices: "Alles wat EMS uitleest, met de laatste metingen.",
+    house: "Tik op een apparaat om het te bekijken of in te stellen.",
     diagnostics: "Controleer je batterij en de laatste meterstanden.",
     strategy: "Hoe de batterij wordt ingezet. De rest werkt prima op de standaardwaarden.",
     connection: "Lees je echte apparaten uit, of gebruik de ingebouwde simulator.",
@@ -246,7 +244,7 @@ const GROUP_HINT = localized<Record<string, string>>({
   en: {
     overview: "Latest readings from your battery and meters.",
     "add-device": "EMS searches by itself. You pick the device and check the reading.",
-    devices: "Everything EMS reads, with the latest readings.",
+    house: "Tap a device to view it or change its settings.",
     diagnostics: "Check your battery and the latest meter readings.",
     strategy: "How the battery is run. The rest is fine on defaults — tune only if you want to.",
     connection: "Read your real devices, or run the built-in simulator.",
@@ -1278,9 +1276,12 @@ export function Settings({
   }, [edited]);
   useEffect(() => {
     if (!dirty && !houseDirty && status !== "saving") return;
-    const here = window.location.hash;
+    let here = window.location.hash;
+    const home = !activeSection || ["home", "house"].includes(activeSection);
     function leave(hash:string) {
       if (hash === here) return true;
+      // Looking at another device in the home keeps what is being drawn there.
+      if (home && isHouseHash(hash)) { here = hash; return true; }
       if (status === "saving" || !window.confirm(tr("Niet-opgeslagen wijzigingen weggooien?",
           "Discard unsaved changes?"))) {
         if (window.location.hash !== here) window.history.pushState(null,"",here);
@@ -1298,7 +1299,7 @@ export function Settings({
       if(guard) guard.current=null;
       window.removeEventListener("beforeunload",unload);
     };
-  },[dirty,houseDirty,status,values,guard,initialSection]);
+  },[dirty,houseDirty,status,values,guard,initialSection,activeSection]);
   // Did any changed field require a restart to take effect?
   const restartChanged = (schema ?? []).some(
     (f) => f.applies === "restart" && f.key in changed,
@@ -1400,6 +1401,7 @@ export function Settings({
 
   function openSection(group: string, highlight: string | null = null) {
     if (highlight) group = schema?.find(f=>f.key===highlight)?.group ?? group;
+    if (group === "home") group = "house";
     const next = serialiseAppHash("manage", "settings", group);
     if (guard?.current && !guard.current("#"+next)) return;
     if (group !== activeSection) setStatus("idle");
@@ -1589,7 +1591,6 @@ export function Settings({
   if (auth?.authenticated) present.add("access");
   present.add("overview");
   present.add("house");
-  present.add("devices");
   present.add("add-device");
   present.add("diagnostics");
   present.add("remote");
@@ -1608,7 +1609,7 @@ export function Settings({
   };
   const labels = [tr("Energie","Energy"),tr("Dagelijks","Everyday"),tr("Systeem","System")];
   const iconFor = (id:string) => ({
-    grid:"control", charger:"ev", house:"meters", devices:"overview", "add-device":"connection", delivery:"notify", "@car":"ev",
+    grid:"control", charger:"ev", house:"meters", "add-device":"connection", delivery:"notify", "@car":"ev",
     "@profile":"ui","@system":"diagnostics","@audit":"overview","@setup":"connection","@golive":"control"
   } as Record<string,string>)[id] ?? id;
   const q = search.trim().toLowerCase();
@@ -1634,8 +1635,8 @@ export function Settings({
     : orderedSections;
 
   // Effective active section: keep the selection valid, else fall back to the first section.
-  const active = activeSection && (present.has(activeSection) || topics.some(t=>t===activeSection))
-    ? activeSection : "home";
+  const active = activeSection && activeSection !== "home" &&
+    (present.has(activeSection) || topics.some(t=>t===activeSection)) ? activeSection : "house";
   const topic=topicFor(active);
   const hub=active===topic && topic!=="away";
   const canConfigure=canOperate && (access.installation_admin ?? (isAdmin || !identityAuth));
@@ -1660,9 +1661,8 @@ export function Settings({
     charger: (values["ev.charger_kw"]??"—")+" kW"+source("ev.charger_kw",tr("standaard","default"))+
       " · "+tr("Load balancing","Load balancing")+" "+(values["house.charger_load_balancing"]?tr("aan","on"):tr("uit","off")),
     meters:tr("P1 en tussenmeters","P1 and submeters"),
-    house:tr("Wat achter welke meter zit · illustraties","What sits behind which meter · artwork"),
+    house:tr("Al je apparaten: bekijken, instellen en schakelen","All your devices: view, set up and switch"),
     "add-device":tr("Slimme meter, thuisaccu, stekker, laadpaal en meer","Smart meter, home battery, plug, charger and more"),
-    devices:tr("Metingen van accu, meters, laadpaal, auto en stekkers","Readings of battery, meters, charger, car and plugs"),
     strategy:tr("Elke nacht vol","Full every night")+" · "+(values["strategy.nightly_full"]?tr("Aan","On"):tr("Uit","Off")),
     battery:tr("Capaciteit, reserves en grenzen","Capacity, reserves and limits"),
     ev:tr("Bron van je accustand en slim laden","Battery source and smart charging"),
@@ -1965,7 +1965,7 @@ export function Settings({
         <div className="settings-content">
           <button
             type="button"
-            className="settings-back" hidden={!hub && !["away","prices","notify"].includes(active)}
+            className="settings-back" hidden={!hub && !["away","prices","notify","house"].includes(active)}
             data-testid="settings-back"
             onClick={backToAllSettings}
           >
@@ -1975,19 +1975,16 @@ export function Settings({
           {hub ? <div className="settings-content-inner settings-hub" data-testid={"hub-"+topic}>
             <div className="settings-topic-heading">
               <div><h2>{topicTitle(topic)}</h2>
-                {topic==="home" && <small>{tr("Je installatie","Your installation")}</small>}
                 {topic==="vehicle" && values["ev.tibber_smart_charging"]===true &&
                   <small>{tr("Volgens je instellingen regelt Tibber het laden. EMS vergelijkt.",
                     "You indicated that Tibber controls charging. EMS compares.")}</small>}
               </div>
-              {topic==="home" && <HousePreview/>}
             </div>
-            {topic==="home" ? <>{taskList(["grid"])}{taskList(directory.home.slice(1))}</>
-              : taskList(topic==="admin"?[...directory.admin,...extra]:directory[topic])}
+            {taskList(topic==="admin"?[...directory.admin,...extra]:directory[topic])}
           </div> : (
             <div className="settings-content-inner" data-density-kind="selected-section"
               data-installation={installation || undefined}>
-              {topic!==active && !["prices","notify"].includes(active) && <button className="btn-ghost settings-back task-parent" type="button"
+              {topic!==active && !["prices","notify","house"].includes(active) && <button className="btn-ghost settings-back task-parent" type="button"
                 onClick={()=>openSection(topic)}>‹ {topicTitle(topic)}</button>}
               <header className="settings-section-head">
                 <span className="settings-section-icon">
@@ -2017,10 +2014,17 @@ export function Settings({
                 "Use the dedicated circuit breaker rating. The charger limit may differ.")}</small>
               </div>}
               {active==="charger" && taskList(["grid","house"])}
-              {active==="house" && taskList(["grid","charger"])}
               {active==="ev" && taskList(["@car","charger","grid"])}
               {active==="meters" && taskList(["grid","charger"])}
               {(active === "house" || houseDirty) && <div hidden={active !== "house"}><HouseSettings
+                more={taskList(["site","meters","consumers","@setup"])}
+                onSaved={(saved, limits) => {
+                  if (limits) setConfigured(limits);
+                  setValues(saved);
+                  // Keep a change that still waits for the save button.
+                  setEdited({ ...saved, ...changed });
+                  onSaved?.(saved);
+                }}
                 onCapacity={canConfigure && !dirty && !houseDirty && status !== "saving" ? kwh => {
                   setEdited(prev => ({ ...prev, "battery.usable_kwh": kwh }));
                   openSection("battery", "battery.usable_kwh");
@@ -2034,12 +2038,6 @@ export function Settings({
                   setValues(prev => ({ ...prev, ...value }));
                   setEdited(prev => ({ ...prev, ...value }));
                 }} /></div>}
-              {active === "devices" && <AllDevices routed onSaved={(saved, limits) => {
-                if (limits) setConfigured(limits);
-                setValues(saved);
-                setEdited(saved);
-                onSaved?.(saved);
-              }} />}
               {active === "add-device" && <AddDevice unsaved={houseDirty} />}
               {(active === "overview" || active === "diagnostics") && (
                 <InstallationStatus values={values} diagnostic={active === "diagnostics"}

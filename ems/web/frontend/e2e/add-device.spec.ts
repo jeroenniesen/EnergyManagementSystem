@@ -23,7 +23,7 @@ const found = [
   { kind: "plug", ip: "192.168.1.41", brand: "Shelly", model: "PlugSG3", used: false },
 ];
 const KINDS = [{ id: "dryer", nl: "Wasdroger", en: "Dryer" }, { id: "other", nl: "Ander apparaat", en: "Other appliance" }];
-const meter = { id: "m1", kind: "meter", name: "Meterkast", source: "device:homewizard:1", parent: "grid" };
+const meter = { id: "m1", kind: "meter", name: "Meterkast", source: "device:homewizard:1", parent: "grid", limits: {} };
 
 type Sent = { url: string; body: Record<string, unknown> };
 /** An installation with live readings. Each test changes what its device answers. */
@@ -35,7 +35,7 @@ async function home(page: Page, opts: {
   restart?: boolean;
 } = {}) {
   const sent: Sent[] = [];
-  const state = { draft: false, restart: !!opts.restart, nodes: [{ id: "grid", kind: "grid", name: "", source: "grid", parent: "" }] as object[] };
+  const state = { draft: false, restart: !!opts.restart, nodes: [{ id: "grid", kind: "grid", name: "", source: "grid", parent: "", limits: {} }] as object[] };
   const snapshot = () => ({
     layout: { nodes: state.nodes, heating: "unknown", water: "unknown", comfort: "" }, active: null, draft: state.draft, draft_auto: state.draft,
     revision: 4, fuse: "3x25", editable: true, commissioning: true, power: { grid: 800 }, labels: {}, at: new Date().toISOString(),
@@ -59,7 +59,7 @@ async function home(page: Page, opts: {
     if (body.action === "device_check") return r.fulfill({ json: { source: "device:homewizard:2", model: "kWh meter", watts: 640, used: "" } });
     if (body.action === "meter_pair") {
       state.draft = true;
-      state.nodes.push({ id: "m2", kind: "meter", name: body.name, source: body.source, parent: "grid" });
+      state.nodes.push({ id: "m2", kind: "meter", name: body.name, source: body.source, parent: "grid", limits: {} });
     }
     return r.fulfill({ json: snapshot() });
   });
@@ -114,7 +114,7 @@ for (const [width, scheme] of [[320, "light"], [1280, "dark"]] as const) {
     await button(page, "Klaar").click();
     await expect(screen(page)).toContainText("EMS moet één keer opnieuw starten");
     await button(page, "Later").click();
-    await expect(page).toHaveURL(/#manage\/settings\/devices$/);
+    await expect(page).toHaveURL(/#manage\/settings\/house$/);
   });
 }
 
@@ -139,7 +139,7 @@ test("EMS waits for the button of a HomeWizard plug by itself", async ({ page })
   // The tapped plug, not another one, and switching stays off.
   expect(sent.at(-1)!.body).toEqual({ action: "save", platform: "homewizard", id: "mine", name: "Wasdroger", kind: "dryer", purpose: "appliance" });
   await button(page, "Klaar").click();
-  await expect(page).toHaveURL(/#manage\/settings\/devices$/);
+  await expect(page).toHaveURL(/#manage\/settings\/house$/);
 });
 
 test("a Shelly plug only asks for a password when it has one", async ({ page }) => {
@@ -236,7 +236,7 @@ test("after the restart EMS returns to where the resident came from", async ({ p
   await page.goto("/#manage/settings/add-device");
   await button(page, "Nu opnieuw starten").click();
   await button(page, "Nu opnieuw starten").click();
-  await expect(page).toHaveURL(/#manage\/settings\/devices$/);
+  await expect(page).toHaveURL(/#manage\/settings\/house$/);
 });
 
 test("a charger behind another meter moves there, also when an EV meter measures it", async ({ page }) => {

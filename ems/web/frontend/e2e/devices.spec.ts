@@ -25,13 +25,20 @@ const overview = {
     device("grid", "grid", "Slimme meter", [entity("power", "Vermogen", -420), entity("voltage_l1", "Spanning fase 1", 231, "V", true)]),
     device("solar", "solar", "Zonnepanelen", [entity("power", "Vermogen", null)], { state: "missing" }),
     device("plug-a", "plug", "Droger op zolder met een lange naam", [entity("power", "Vermogen", 85), entity("switch", "Schakelaar", null, "", true, w("Aan", "On"))], {
-      brand: "Shelly", plug: "a", purpose: "appliance", switching: true,
+      brand: "Shelly", plug: "a", purpose: "appliance", switching: false, guard: "direct", appliance: "lamp",
       settings: [{ key: "power_on_state", name: w("Na stroomuitval"), value: "restore", confirm: "off", allowed: true,
         options: [{ key: "restore", name: w("Laatste stand") }, { key: "off", name: w("Uit") }] }],
       actions: [{ key: "turn_off", name: w("Zet uit"), confirm: true, allowed: true }],
     }),
   ],
 };
+/** What the server answers after a plug was switched. */
+function flip(plug: Record<string, unknown>, on: boolean) {
+  plug.entities = (plug.entities as { key: string }[]).map((e) => e.key === "switch"
+    ? entity("switch", "Schakelaar", null, "", true, on ? w("Aan", "On") : w("Uit", "Off")) : e);
+  plug.actions = [{ key: on ? "turn_off" : "turn_on", name: w(on ? "Zet uit" : "Zet aan"), confirm: true, allowed: true,
+    ask: plug.guard === "ask" }];
+}
 const roles = {
   available: true, editable: true, leading: false, pending: false,
   chosen: { leading: false, solar: ["meter"], ev: ["meter"] },
@@ -40,45 +47,183 @@ const roles = {
 };
 
 for (const [width, scheme] of [[390, "light"], [1440, "dark"]] as const) {
-  test(`all devices are readable at ${width} in ${scheme}`, async ({ page }) => {
+  test(`every device opens the same way and a plug switches in the list at ${width} in ${scheme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: scheme });
-    await page.route("**/api/devices", (r) => r.fulfill({ json: overview }));
+    const answer = structuredClone(overview) as { devices: Record<string, unknown>[] };
+    const plug = answer.devices[2];
+    await page.route("**/api/devices", (r) => r.fulfill({ json: answer }));
     await page.route("**/api/roles", (r) => r.fulfill({ json: roles }));
-    const sent: unknown[] = [];
+    const sent: Record<string, unknown>[] = [];
     await page.route("**/api/settings/plugs/command", (r) => {
-      sent.push(r.request().postDataJSON());
+      const body = r.request().postDataJSON();
+      sent.push(body);
+      if (body.allow) plug.switching = true;
+      flip(plug, body.action === "turn_on");
       return r.fulfill({ json: { ok: true } });
     });
+    // An old bookmark opens the same list.
     await page.goto("/#manage/settings/devices");
-    const list = page.getByTestId("all-devices");
-    await expect(list.getByText("Teruglevering 420 W")).toBeVisible();
+    const list = page.getByTestId("house-editor");
+    await expect(list.locator('[data-device="grid"]')).toContainText("Teruglevering 420 W");
     await expect(list.locator('[data-device="solar"]')).toContainText("Geen meting");
-    await expect(page.getByTestId("device-roles")).toContainText("7 dagen meelopen");
-    await list.locator('[data-device="plug-a"]').click();
-    const plug = page.getByTestId("device-page");
-    await expect(plug.getByText("Staat aan")).toBeVisible();
-    await plug.getByText("Alle metingen").click();
-    page.once("dialog", (d) => d.dismiss());
-    await plug.getByRole("button", { name: "Zet uit" }).click();
+    const toggle = list.getByRole("switch", { name: /Droger op zolder/ }).first();
+    const ask = page.getByRole("dialog");
+    const axe = async (...parts: string[]) => {
+      const scan = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]);
+      parts.forEach((part) => scan.include(part));
+      expect((await scan.analyze()).violations).toEqual([]);
+    };
+    // The first tap asks once for permission, and No changes nothing.
+    await toggle.click();
+    await expect(ask).toContainText("Mag EMS Droger op zolder");
+    await axe(".ps-ask");
+    await ask.getByRole("button", { name: "Nee" }).click();
+    await expect(toggle).toBeFocused();
     expect(sent).toEqual([]);
-    page.once("dialog", (d) => d.accept());
-    await plug.getByRole("button", { name: "Zet uit" }).click();
-    await expect.poll(() => sent).toEqual([{ id: "a", action: "turn_off", confirm: true }]);
-    await expect(plug.getByRole("button", { name: "Zet uit" })).toBeEnabled();
-    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(wide).toBeLessThanOrEqual(0);
-    const axe = (part: string) => new AxeBuilder({ page }).include(`[data-testid="${part}"]`)
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-    expect((await axe("device-page")).violations).toEqual([]);
+    await toggle.click();
+    await ask.getByRole("button", { name: "Ja, en zet uit" }).click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    // From now on one tap is enough, and it can be undone.
+    await page.getByRole("button", { name: "Ongedaan maken" }).click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(sent).toEqual([
+      { id: "a", action: "turn_off", confirm: true, allow: true },
+      { id: "a", action: "turn_on", confirm: true },
+    ]);
+    await axe('[data-testid="house-editor"]');
+    await list.locator('[data-device="plug-a"]').click();
+    await expect(page).toHaveURL(/#manage\/settings\/house\/plug-a$/);
+    const panel = page.getByTestId("device-page");
+    await expect(panel.getByText("Staat aan")).toBeVisible();
+    await expect(list.locator('[data-device="plug-a"]')).toBeVisible({ visible: width > 700 });
+    await panel.getByText("Alle metingen").click();
+    await axe('[data-testid="device-page"]');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    if (process.env.EMS_SHOTS) await page.screenshot({ path: `${process.env.EMS_SHOTS}/devices-${width}.png`, fullPage: true });
     await page.goBack();
     await expect(list.locator('[data-device="plug-a"]')).toBeFocused();
-    const found = await new AxeBuilder({ page }).include('[data-testid="all-devices"]')
-      .include('[data-testid="device-roles"]').withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-    expect(found.violations).toEqual([]);
-    if (process.env.EMS_SHOTS) await page.screenshot({ path: `${process.env.EMS_SHOTS}/devices-${width}.png`, fullPage: true });
+    await list.getByTestId("open-sources").click();
+    await expect(page.getByTestId("device-roles")).toContainText("7 dagen meelopen");
+    await axe('[data-testid="device-roles"]');
   });
 }
+
+test("the plugs on Vandaag switch too, and a locked or risky one is careful", async ({ page }) => {
+  const kinds = [["a", "Lamp", "direct", false], ["b", "Strijkijzer", "ask", true], ["c", "Vriezer", "locked", false]] as const;
+  const plugs = kinds.map(([id, name, guard, off]) => {
+    const p = device("plug-" + id, "plug", name, [entity("power", "Vermogen", 20), { key: "switch" }], {
+      plug: id, purpose: "appliance", switching: true, guard, appliance: id === "b" ? "iron" : "other" }) as Record<string, unknown>;
+    flip(p, !off);
+    return p;
+  });
+  await page.route("**/api/devices", (r) => r.fulfill({ json: { ...overview, devices: plugs } }));
+  const sent: unknown[] = [];
+  await page.route("**/api/settings/plugs/command", (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ status: sent.length > 1 ? 503 : 200, json: { ok: true } });
+  });
+  await page.goto("/");
+  const strip = page.getByTestId("destinations-plugs");
+  await expect(strip.getByRole("listitem")).toHaveCount(3);
+  await expect(strip.getByRole("switch")).toHaveCount(2);
+  await expect(strip.getByRole("img", { name: /Op slot/ })).toBeVisible();
+  await strip.getByRole("switch", { name: /Strijkijzer/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("wordt heet");
+  await page.getByRole("button", { name: "Zet aan" }).click();
+  await expect(page.getByText("Strijkijzer staat aan")).toBeVisible();
+  // A refused tap says so, and the switch goes back.
+  await strip.getByRole("switch", { name: /Lamp/ }).click();
+  await expect(page.locator(".toast")).not.toContainText("staat");
+  await expect(strip.getByRole("switch", { name: /Lamp/ })).toHaveAttribute("aria-checked", "true");
+  expect(sent).toHaveLength(2);
+  const { violations } = await new AxeBuilder({ page }).include('[data-testid="destinations-plugs"]').withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(violations).toEqual([]);
+  await strip.getByRole("link", { name: /Vriezer/ }).click();
+  await expect(page.getByTestId("device-page")).toContainText("Vriezer");
+});
+
+test("an unfinished change in the layout survives looking at another device", async ({ page }) => {
+  await page.goto("/#manage/settings/house");
+  const editor = page.getByTestId("house-editor");
+  await editor.getByRole("button", { name: /Onderdeel tekenen/ }).click();
+  await editor.getByRole("button", { name: /Tussenmeter/ }).click();
+  const bar = editor.getByText("Je hebt de indeling gewijzigd.").filter({ visible: true });
+  await expect(bar).toHaveCount(1);
+  let asked = 0;
+  page.on("dialog", (d) => { asked++; void d.dismiss(); });
+  await page.getByTestId("house-node-grid").click();
+  await expect(bar).toHaveCount(1);
+  expect(asked).toBe(0);
+  await editor.getByRole("button", { name: "Toch niet" }).filter({ visible: true }).click();
+  await expect(bar).toHaveCount(0);
+});
+
+test("the page of a plug keeps up when permission goes off and on again", async ({ page }) => {
+  const plug = device("plug-a", "plug", "Lamp", [entity("power", "Vermogen", 5), { key: "switch" }], {
+    plug: "a", purpose: "appliance", platform: "shelly", appliance: "lamp", switching: true, guard: "direct" }) as Record<string, unknown>;
+  flip(plug, true);
+  let slow = 0;
+  await page.route("**/api/devices", async (r) => {
+    const json = structuredClone({ ...overview, devices: [plug] });
+    if (slow) await new Promise((done) => setTimeout(done, slow));
+    await r.fulfill({ json });
+  });
+  await page.route("**/api/plugs?*", (r) => r.fulfill({ json: { editable: true, devices: [], others: [], parents: [], kinds: [] } }));
+  await page.route("**/api/settings/plugs", (r) => {
+    plug.switching = r.request().postDataJSON().switching;
+    return r.fulfill({ json: { ok: true } });
+  });
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/settings/plugs/command", (r) => {
+    const body = r.request().postDataJSON();
+    sent.push(body);
+    if (body.allow) plug.switching = true;
+    flip(plug, body.action === "turn_on");
+    return r.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/#manage/settings/house/plug-a");
+  const panel = page.getByTestId("device-page");
+  const toggle = panel.getByRole("switch", { name: "Lamp aan of uit" });
+  const allowed = panel.getByLabel("Aan en uit zetten in EMS");
+  await allowed.click();
+  await expect(allowed).not.toBeChecked();
+  slow = 700;
+  await toggle.click();
+  await page.getByRole("button", { name: "Ja, en zet uit" }).click();
+  await expect(page.getByText("Lamp staat uit")).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-checked", "false", { timeout: 200 }); // also before the list is read again
+  await expect(allowed).toBeChecked();
+  await toggle.click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).not.toHaveProperty("allow");
+});
+
+test("back from the settings page closes a device, and a part stays open while its meter changes", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#manage");
+  const editor = page.getByTestId("house-editor");
+  await editor.locator('[data-row="battery"]').click();
+  await expect(page.getByTestId("device-page")).toHaveAttribute("aria-label", /accu/i);
+  await page.goBack();
+  await expect(page).toHaveURL(/#manage$/);
+  await expect(page.getByTestId("device-page")).toHaveAttribute("aria-label", /meter/i);
+  await editor.locator('[data-row="battery"]').click();
+  await editor.getByLabel("Meten via").selectOption({ index: 0 });
+  await expect(editor.getByLabel("Aangesloten achter")).toBeVisible();
+});
+
+test("a phone says why a layout was not saved", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/#manage/settings/house");
+  const editor = page.getByTestId("house-editor");
+  await editor.getByRole("button", { name: /Onderdeel tekenen/ }).click();
+  await editor.getByRole("button", { name: /Tussenmeter/ }).click();
+  await page.route("**/api/settings/house", (r) => r.request().method() === "POST"
+    ? r.fulfill({ status: 409, json: { detail: "changed" } }) : r.fallback());
+  await editor.getByRole("button", { name: "Controleer indeling" }).filter({ visible: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "elders iets gewijzigd" })).toBeVisible();
+});
 
 test("a long value never squeezes the name on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
@@ -112,7 +257,7 @@ test("a plug without access is linked again from the list", async ({ page }) => 
   await expect(page.getByText("Zit de stekker in het stopcontact", { exact: false })).toBeVisible();
   expect(sent[0]).toMatchObject({ action: "discover", target: "a" });
   await page.getByRole("button", { name: "Annuleer" }).click();
-  await page.getByRole("button", { name: "‹ Alle apparaten" }).click();
+  await page.getByRole("button", { name: "‹ Mijn huis" }).click();
   await expect(page.locator('[data-device="plug-a"]')).toBeVisible();
 });
 
@@ -132,10 +277,10 @@ test("a Shelly plug asks for its password and can be replaced", async ({ page })
       return r.fulfill({ json: body.password ? { watts: 90, kwh: 12 } : { password: true } });
     return r.fulfill({ json: { id: "a" } });
   });
+  await page.route("**/api/devices", (r) => r.fulfill({ json: { ...overview, devices: [device("plug-a", "plug", "Droger",
+    [entity("power", "Vermogen", 85)], { plug: "a", platform: "shelly", purpose: "appliance", appliance: "dryer" })] } }));
   await page.goto("/#manage/settings/house");
-  await page.getByRole("button", { name: /Apparaten · 1/ }).click();
-  await page.getByRole("button", { name: /Droger/ }).click();
-  await page.getByRole("button", { name: "Stekker beheren" }).click();
+  await page.locator('[data-device="plug-a"]').click();
   await page.getByRole("button", { name: "Opnieuw koppelen of vervangen" }).click();
   await page.getByRole("button", { name: /^Shelly/ }).click();
   await page.getByRole("button", { name: /Plug S/ }).click();
@@ -157,7 +302,7 @@ test("a pending source is distinct from the active one until restart", async ({ 
     options: { solar: [{ key: "meter", name: "" }, { key: "plug:a", name: "Balkon" }],
       ev: [{ key: "meter", name: "" }, { key: "plug:b", name: "Teller", issue: "power_required" }] },
   } }));
-  await page.goto("/#manage/settings/devices");
+  await page.goto("/#manage/settings/house/sources");
   const section = page.getByTestId("device-roles");
   await expect(section).toContainText("Nu in gebruik · De ingestelde meter");
   await expect(section).toContainText("Na herstart · Balkon");
@@ -214,7 +359,7 @@ test("a device is set up on its own page and saves at once", async ({ page }) =>
   await expect(panel.getByLabel("Bericht als hij wegvalt")).not.toBeChecked();
   await expect(panel.getByRole("alert")).toHaveCount(0);
   await expect(panel.getByText("Opgeslagen")).toBeVisible();
-  await panel.getByRole("button", { name: "‹ Alle apparaten" }).click();
+  await panel.getByRole("button", { name: "‹ Mijn huis" }).click();
   await page.locator('[data-device="plug-a"]').click();
   await panel.getByLabel("Soort apparaat").selectOption("washer");
   await expect.poll(() => sent.at(-1)).toMatchObject({ action: "edit", id: "a", kind: "washer", name: "Was", switching: false });

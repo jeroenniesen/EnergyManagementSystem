@@ -198,6 +198,19 @@ export function RolesView({ data, save, busy = false, note = "" }: {
   );
 }
 
+/** Is there something to show under "What EMS calculates with"? */
+export function useRolesState(): "" | "ok" | "broken" {
+  const [state, set] = useState<"" | "ok" | "broken">("");
+  useEffect(() => {
+    let active = true;
+    apiFetch("/api/roles").then((r) => (r.ok ? r.json() : null)).then((d: Roles | null) => {
+      if (active && d?.available && d.evidence) set(d.broken && !d.chosen ? "broken" : d.editable || d.broken ? "ok" : "");
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  return state;
+}
+
 export function DeviceRoles() {
   const [data, set] = useState<Roles>(),
     [busy, wait] = useState(false),
